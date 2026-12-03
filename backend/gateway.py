@@ -144,10 +144,13 @@ def system_metrics():
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
-    def _send(self, code, data, ct="text/html; charset=utf-8"):
+    def _send(self, code, data, ct="text/html; charset=utf-8", extra=None):
         self.send_response(code)
         self.send_header("Content-Type", ct)
         self.send_header("Content-Length", str(len(data)))
+        if extra:
+            for k, v in extra.items():
+                self.send_header(k, v)
         self.end_headers()
         try:
             self.wfile.write(data)
@@ -180,14 +183,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 data = r.read()
                 code = r.status
                 ct = r.headers.get("Content-Type", "application/json")
+                resp_headers = dict(r.headers)
         except urllib.error.HTTPError as e:
             data = e.read()
             code = e.code
             ct = e.headers.get("Content-Type", "application/json")
+            resp_headers = dict(e.headers)
         except Exception as e:
             self._send(502, ("{\"code\":-1,\"message\":\"%s\"}" % e).encode(), "application/json")
             return
-        self._send(code, data, ct or "application/json")
+        # 透传后端自定义头（订阅客户端据此显示流量和更新时间）
+        skip = {"content-type", "content-length", "transfer-encoding",
+                "connection", "server", "date", "content-disposition"}
+        extra = {k: v for k, v in resp_headers.items() if k.lower() not in skip}
+        if not api_mode and path.startswith("/hui/"):
+            extra["Content-Disposition"] = 'attachment; filename="airport.yaml"'
+        self._send(code, data, ct or "application/json", extra)
 
     def _conpass_endpoint(self):
         viewer = verify_token(self.headers.get("Authorization", ""))
