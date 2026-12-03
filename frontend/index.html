@@ -179,7 +179,7 @@ function logout(){TOKEN='';localStorage.removeItem('ap_token');showLogin()}
 function tab(v){
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
   ['dash','member','node','sub'].forEach(x=>$('v-'+x).classList.toggle('hidden',x!==v));
-  if(v==='member')loadMembers();if(v==='sub')loadMySub();
+  if(v==='member')loadMembers();if(v==='sub')loadMySub();if(v==='logs')loadLogs();
 }
 function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function cpText(t){navigator.clipboard.writeText(t).then(()=>toast('已复制')).catch(()=>toast('复制失败，请手动选中'))}
