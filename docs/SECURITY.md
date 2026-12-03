@@ -39,6 +39,16 @@ git ls-files | grep -E '\.(env|db|pem|key|crt)$'   # 应无输出
 |---|---|---|
 | `/api/hui/auth/login` | 管理员登录 | 公开（带密码） |
 | `/api/hui/account/*` | 账号管理（注入 token） | 需登录 |
-| `/api/me/sub` | 管理员自己的 conPass | 需登录（前端调用） |
-| `/api/sub/<id>` | 指定成员 conPass | 需登录 |
-| `/hui/<conPass>` | 订阅（透传） | 凭 conPass |
+| `/api/me/sub` | 管理员自己的 conPass | **需 JWT**（后端签发） |
+| `/api/sub/<id>` | 指定成员 conPass | **需 JWT**；普通成员只能查自己 |
+| `/hui/<conPass>` | 订阅（透传） | 凭 conPass（即订阅链接本身是钥匙） |
+
+### conPass 端点的鉴权（重要）
+
+网关用后端同一把 `JWT_SECRET`（从数据库读取）本地校验 token：
+- 无 token / 伪造签名 / 过期 → `401 login required`
+- 普通成员查他人 → `403 forbidden`
+- 管理员可查任意账号
+
+**历史教训**：初版 conPass 端点未鉴权，任意人访问 `/api/sub/1` 即可拿到管理员订阅链接。
+修好后务必保持：任何新增的"查 conPass / 查订阅链接"端点都必须走同一套鉴权。

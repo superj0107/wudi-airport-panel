@@ -1,18 +1,12 @@
 #!/usr/bin/env python3
 """
-机场管理面板 · API 网关
+机场管理面板 · API 网关（带 JWT 鉴权的 conPass 端点）
 ================================================================
-轻量反向代理网关，介于「用户浏览器」与「代理面板后端」之间：
-  - 托管品牌前端（静态 HTML）
-  - 反代后端 API，自动注入管理员凭据（前端不接触 token）
-  - 透传订阅请求，保持客户端 UA（后端靠 UA 识别客户端类型）
-  - 提供 conPass 查询端点（后端账号 API 默认不返回该字段）
-  - 支持 HTTPS（证书路径可配置）
-
-设计目标：Python 标准库、无第三方依赖、低内存（<30MB），
-适配小内存 VPS（如 512MB 实例）。
-
-配置全部来自环境变量（见 .env.example），无任何硬编码敏感信息。
+安全设计要点：
+  - /api/me/sub 与 /api/sub/<id> 必须携带有效 JWT（用后端同款 secret 校验）
+  - 普通成员只能查自己；管理员可查任意账号
+  - API 反代强制浏览器 UA（绕过后端反爬）；订阅透传保留客户端 UA
+  - HTTPS socket 10 秒握手超时，防半开连接堵死服务
 """
 import http.server
 import urllib.request
@@ -21,12 +15,15 @@ import ssl
 import os
 import sqlite3
 import json
+import time
+import base64
+import hmac
+import hashlib
 from urllib.parse import urlsplit
 
-# ---------------------------------------------------------------- 配置
 BACKEND = os.environ.get("BACKEND_URL", "http://127.0.0.1:8081")
 PANEL_TOKEN = os.environ.get("PANEL_TOKEN", "")
-TLS_PORT = int(os.environ.get("TLS_PORT", "0"))          # 0 = 只开 HTTP
+TLS_PORT = int(os.environ.get("TLS_PORT", "0"))
 HTTP_PORT = int(os.environ.get("HTTP_PORT", "80"))
 CRT = os.environ.get("CRT_PATH", "")
 KEY = os.environ.get("KEY_PATH", "")
@@ -34,53 +31,78 @@ INDEX = os.environ.get("INDEX_PATH", "/opt/airport-panel/frontend/index.html")
 DB = os.environ.get("PANEL_DB", "")
 PUBLIC_DOMAIN = os.environ.get("PUBLIC_DOMAIN", "panel.example.com")
 BRAND_NAME = os.environ.get("BRAND_NAME", "My Airport")
-
-# 后端反爬：API 请求需浏览器 UA
 BROWSER_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
 
-def get_conpass(account_id=0):
-    """从本地数据库读取连接密码。
-
-    后端账号 API 出于安全不返回 conPass，但前端需要它来生成订阅链接。
-    本端点只在网关本地读库，不对外暴露其它字段。
-    account_id=0 表示取管理员账号。
-    """
+def _db():
     if not DB or not os.path.exists(DB):
+        return None
+    return sqlite3.connect(DB)
+
+
+def get_jwt_secret():
+    c = _db()
+    if not c:
+        return ""
+    try:
+        r = c.execute("select value from config where key='JWT_SECRET'").fetchone()
+        return r[0] if r else ""
+    finally:
+        c.close()
+
+
+def verify_token(header):
+    """校验后端签发的 JWT，返回 (id, username, is_admin) 或 None。"""
+    if not header or not header.startswith("Bearer "):
+        return None
+    tok = header[7:].strip()
+    secret = get_jwt_secret()
+    if not secret:
+        return None
+    try:
+        h, p, s = tok.split(".")
+        dec = lambda x: base64.urlsafe_b64decode(x + "=" * (-len(x) % 4))
+        payload = json.loads(dec(p))
+        sig = hmac.new(secret.encode(), (h + "." + p).encode(), hashlib.sha256).digest()
+        if not hmac.compare_digest(sig, dec(s)):
+            return None
+        if payload.get("exp", 0) < time.time():
+            return None
+        acc = payload.get("account", {})
+        roles = acc.get("roles") or []
+        return (acc.get("id"), acc.get("username"), "admin" in roles)
+    except Exception:
+        return None
+
+
+def conpass_for(account_id, viewer_admin, viewer_id):
+    """只有管理员可查任意账号；普通成员只能查自己。"""
+    if not viewer_admin and account_id not in (0, viewer_id):
+        return {"code": 50003, "message": "forbidden"}
+    c = _db()
+    if not c:
         return {"code": 50001, "message": "database not configured"}
     try:
-        conn = sqlite3.connect(DB)
         if account_id:
-            row = conn.execute(
+            r = c.execute(
                 "select id,username,con_pass from account where id=?", (account_id,)
             ).fetchone()
         else:
-            row = conn.execute(
-                "select id,username,con_pass from account where role='admin' limit 1"
+            r = c.execute(
+                "select id,username,con_pass from account where id=?", (viewer_id,)
             ).fetchone()
-        conn.close()
-    except Exception as e:
-        return {"code": 50001, "message": "db error: %s" % e}
-    if not row:
+    finally:
+        c.close()
+    if not r:
         return {"code": 50001, "message": "no such account"}
-    return {
-        "code": 20000,
-        "data": {"id": row[0], "username": row[1], "conPass": row[2]},
-    }
+    return {"code": 20000, "data": {"id": r[0], "username": r[1], "conPass": r[2]}}
 
 
 def public_config():
-    """返回前端需要的公开配置（无敏感信息）。"""
-    return {
-        "code": 20000,
-        "data": {
-            "brand": BRAND_NAME,
-            "domain": PUBLIC_DOMAIN,
-        },
-    }
+    return {"code": 20000, "data": {"brand": BRAND_NAME, "domain": PUBLIC_DOMAIN}}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -100,27 +122,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = b""
         if self.command == "POST":
             body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-
         req = urllib.request.Request(
             BACKEND + path, data=body if body else None, method=self.command
         )
-
-        if api_mode:
-            req.add_header("User-Agent", BROWSER_UA)
-            if PANEL_TOKEN and path != "/hui/auth/login":
-                req.add_header("Authorization", "Bearer " + PANEL_TOKEN)
-            req.add_header("Host", urlsplit(BACKEND).netloc)
-        else:
-            # 订阅透传：外部 Host 必须传给后端，否则生成的 server 地址会是 127.0.0.1
-            req.add_header("User-Agent", self.headers.get("User-Agent", "") or BROWSER_UA)
-            req.add_header("Host", self.headers.get("Host", PUBLIC_DOMAIN))
-
         for k, v in self.headers.items():
             if k.lower() not in (
                 "host", "content-length", "connection", "user-agent", "authorization"
             ):
                 req.add_header(k, v)
-
+        if api_mode:
+            # 顺序很重要：add_header 同名会追加，必须最后强制覆盖
+            req.add_header("User-Agent", BROWSER_UA)
+            req.add_header("Host", urlsplit(BACKEND).netloc)
+            if PANEL_TOKEN and path != "/hui/auth/login":
+                req.add_header("Authorization", "Bearer " + PANEL_TOKEN)
+        else:
+            req.add_header("User-Agent", self.headers.get("User-Agent", "") or BROWSER_UA)
+            req.add_header("Host", self.headers.get("Host", PUBLIC_DOMAIN))
         try:
             with urllib.request.urlopen(req, timeout=20) as r:
                 data = r.read()
@@ -131,25 +149,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
             code = e.code
             ct = e.headers.get("Content-Type", "application/json")
         except Exception as e:
-            self._send(
-                502, ("{\"code\":-1,\"message\":\"%s\"}" % e).encode(), "application/json"
-            )
+            self._send(502, ("{\"code\":-1,\"message\":\"%s\"}" % e).encode(), "application/json")
             return
         self._send(code, data, ct or "application/json")
 
+    def _conpass_endpoint(self):
+        viewer = verify_token(self.headers.get("Authorization", ""))
+        if not viewer:
+            self._send(401, b'{"code":50001,"message":"login required"}', "application/json")
+            return
+        vid, vname, vadmin = viewer
+        aid = 0
+        if self.path.startswith("/api/sub/"):
+            try:
+                aid = int(self.path.rsplit("/", 1)[-1])
+            except Exception:
+                aid = 0
+        self._send(200, json.dumps(conpass_for(aid, vadmin, vid)).encode(), "application/json")
+
     def _route(self):
         path = urlsplit(self.path).path
-
         if path == "/api/config":
             self._send(200, json.dumps(public_config()).encode(), "application/json")
         elif path == "/api/me/sub" or path.startswith("/api/sub/"):
-            aid = 0
-            if path.startswith("/api/sub/"):
-                try:
-                    aid = int(path.rsplit("/", 1)[-1])
-                except Exception:
-                    aid = 0
-            self._send(200, json.dumps(get_conpass(aid)).encode(), "application/json")
+            self._conpass_endpoint()
         elif path.startswith("/api/"):
             q = urlsplit(self.path).query
             self._proxy("/" + path[len("/api/"):] + ("?" + q if q else ""), True)
@@ -176,7 +199,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 class TimeoutHTTPServer(http.server.ThreadingHTTPServer):
-    """带握手超时的服务器：防止半开连接（只 connect 不发 TLS 握手）堵死 accept 线程。"""
     daemon_threads = True
     allow_reuse_address = True
 
