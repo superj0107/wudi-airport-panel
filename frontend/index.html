@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title id="pageTitle">机场管理面板</title>
+<style>
+:root{--bg:#0b0d14;--panel:#141824;--panel2:#1b2030;--line:#252b3d;--gold:#f5c451;--gold2:#e0a92e;--purple:#8b6cf0;--txt:#e8eaf2;--sub:#8b93a7;--ok:#3ddc97;--warn:#f5a623;--bad:#ff5c6c}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:radial-gradient(1200px 600px at 80% -10%,#241d3a 0%,transparent 60%),radial-gradient(900px 500px at -10% 20%,#1a2a2a 0%,transparent 55%),var(--bg);color:var(--txt);min-height:100vh}
+.wrap{max-width:1200px;margin:0 auto;padding:24px 20px 60px}
+#login{min-height:100vh;display:flex;align-items:center;justify-content:center}
+.login-card{width:min(420px,92vw);background:linear-gradient(160deg,#1a1f2e,#111520);border:1px solid var(--line);border-radius:20px;padding:40px 34px;box-shadow:0 30px 80px #0008}
+.brand{display:flex;align-items:center;gap:12px;margin-bottom:30px}
+.logo{width:46px;height:46px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:24px;background:linear-gradient(135deg,var(--gold),var(--gold2));box-shadow:0 6px 20px #f5c45144}
+.brand h1{font-size:20px}.brand p{font-size:12px;color:var(--sub);margin-top:2px}
+.field{margin-bottom:16px}.field label{display:block;font-size:13px;color:var(--sub);margin-bottom:7px}
+.field input{width:100%;padding:12px 13px;background:#0e1119;border:1px solid var(--line);border-radius:10px;color:var(--txt);font-size:14px;outline:none}
+.field input:focus{border-color:var(--gold);box-shadow:0 0 0 3px #f5c45122}
+.btn{width:100%;padding:13px;border:0;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;background:linear-gradient(135deg,var(--gold),var(--gold2));color:#1a1405}
+.err{color:var(--bad);font-size:13px;margin-top:10px;min-height:18px}
+header{display:flex;align-items:center;justify-content:space-between;padding:6px 2px 20px;flex-wrap:wrap;gap:12px}
+.user-chip{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--sub)}
+.avatar{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,var(--purple),var(--gold));display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700}
+.link{background:none;border:0;color:var(--sub);cursor:pointer;font-size:13px}
+nav{display:flex;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:6px;margin-bottom:22px;overflow-x:auto}
+nav button{flex:1;min-width:100px;padding:11px 12px;border:0;border-radius:10px;background:transparent;color:var(--sub);font-size:14px;cursor:pointer;white-space:nowrap}
+nav button.on{background:linear-gradient(135deg,#f5c45122,#8b6cf022);color:var(--gold);font-weight:600}
+.hero{background:linear-gradient(135deg,#1c2130,#151926);border:1px solid var(--line);border-radius:18px;padding:22px 26px;margin-bottom:18px}
+.hero h2{font-size:21px;margin-bottom:6px}.hero p{color:var(--sub);font-size:13px}
+.mini{padding:9px 14px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);color:var(--txt);font-size:13px;cursor:pointer}
+.mini.gold{border-color:var(--gold);color:var(--gold);background:#f5c45115}
+.mini.bad{border-color:var(--bad);color:var(--bad)}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+@media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:520px){.grid{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px}
+.card .k{font-size:12px;color:var(--sub);margin-bottom:12px;display:flex;justify-content:space-between;gap:8px}
+.card .v{font-size:23px;font-weight:700}.tag{font-size:11px;padding:2px 8px;border-radius:20px;background:#f5c4511a;color:var(--gold)}
+.bar{height:8px;background:#0d1017;border-radius:6px;overflow:hidden;margin-top:13px}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--gold),var(--purple))}
+.sec-title{font-size:16px;font-weight:700;margin:24px 2px 14px}
+.row{display:flex;justify-content:space-between;padding:13px 0;border-bottom:1px solid var(--line);font-size:14px;gap:12px}
+.row .l{color:var(--sub)}.row .r{font-weight:600;text-align:right;word-break:break-all}
+.ok{color:var(--ok)}
+.node{display:flex;justify-content:space-between;padding:18px 20px;background:var(--panel2);border:1px solid var(--line);border-radius:14px;margin-bottom:12px;flex-wrap:wrap;gap:12px}
+.node .nm{font-size:16px;font-weight:700}
+.node .meta{font-size:12px;color:var(--sub);margin-top:7px}
+.copybox{display:flex;gap:10px;align-items:center;background:#0e1119;border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:12px}
+.copybox code{flex:1;font-size:12px;color:var(--gold);word-break:break-all;user-select:all}
+.member{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:12px}
+.member .top{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.member .nm{font-size:16px;font-weight:700}.member .meta{font-size:12px;color:var(--sub);margin-top:7px}
+.form-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+@media(max-width:600px){.form-grid{grid-template-columns:1fr}}
+.guide{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px;font-size:14px;line-height:2}
+.qr{width:180px;height:180px;border-radius:12px;background:#fff;padding:8px}
+.split{display:flex;gap:24px;flex-wrap:wrap}
+.toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);background:var(--gold);color:#1a1405;padding:12px 22px;border-radius:10px;font-weight:600;opacity:0;pointer-events:none;transition:.25s;z-index:99}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(-6px)}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div class="toast" id="toast"></div>
+
+<div id="login"><div class="login-card">
+  <div class="brand"><div class="logo">✈</div><div><h1 id="loginBrand">机场面板</h1><p id="loginSub">ADMIN CONSOLE</p></div></div>
+  <div class="field"><label>管理员账号</label><input id="u" autocomplete="username" /></div>
+  <div class="field"><label>密码</label><input id="p" type="password" autocomplete="current-password" /></div>
+  <button class="btn" id="loginBtn" onclick="doLogin()">登 录</button>
+  <div class="err" id="loginErr"></div>
+</div></div>
+
+<div id="main" class="wrap hidden">
+  <header>
+    <div class="brand" style="margin:0"><div class="logo">✈</div><div><h1 id="headBrand" style="font-size:17px">机场面板</h1><p style="font-size:11px">ADMIN CONSOLE</p></div></div>
+    <div class="user-chip"><div class="avatar" id="avatar">A</div><span id="who"></span><button class="link" onclick="logout()">退出</button></div>
+  </header>
+  <nav>
+    <button class="on" data-v="dash" onclick="tab('dash')">📊 总览</button>
+    <button data-v="member" onclick="tab('member')">👥 成员管理</button>
+    <button data-v="node" onclick="tab('node')">🗂️ 节点</button>
+    <button data-v="sub" onclick="tab('sub')">🔗 我的订阅</button>
+  </nav>
+
+  <section id="v-dash">
+    <div class="hero"><h2 id="hi">你好 👋</h2><p>节点运行正常 · 数据实时同步</p></div>
+    <div class="grid">
+      <div class="card"><div class="k">成员总数</div><div class="v" id="statUsers">--</div></div>
+      <div class="card"><div class="k">在线设备</div><div class="v" id="statOnline">--</div></div>
+      <div class="card"><div class="k">我的配额</div><div class="v" id="statQuota">--</div></div>
+      <div class="card"><div class="k">节点版本</div><div class="v" id="statVer" style="font-size:18px">--</div></div>
+    </div>
+    <div class="grid">
+      <div class="card"><div class="k">CPU</div><div class="v" id="cpu">--</div><div class="bar"><i id="cpuBar" style="width:0%"></i></div></div>
+      <div class="card"><div class="k">内存</div><div class="v" id="mem">--</div><div class="bar"><i id="memBar" style="width:0%"></i></div></div>
+      <div class="card"><div class="k">磁盘</div><div class="v" id="disk">--</div><div class="bar"><i id="diskBar" style="width:0%"></i></div></div>
+      <div class="card"><div class="k">到期时间</div><div class="v" id="expire" style="font-size:16px">--</div></div>
+    </div>
+    <div class="sec-title">最近成员</div><div id="recentMembers"></div>
+  </section>
+
+  <section id="v-member" class="hidden">
+    <div class="sec-title">成员列表</div><div id="memberList"></div>
+    <div class="sec-title">新增成员</div>
+    <div class="card">
+      <div class="form-grid">
+        <div class="field" style="margin:0"><label>用户名（6–32 位）</label><input id="mu" /></div>
+        <div class="field" style="margin:0"><label>备注</label><input id="mr" /></div>
+        <div class="field" style="margin:0"><label>配额（GB，-1 不限）</label><input id="mq" type="number" value="100" /></div>
+        <div class="field" style="margin:0"><label>设备数上限</label><input id="md" type="number" value="3" /></div>
+        <div class="field" style="margin:0"><label>有效期至（留空=1年）</label><input id="me" type="datetime-local" /></div>
+        <div class="field" style="margin:0"><label>登录密码</label><input id="mp" type="password" value="Member123456" /></div>
+      </div>
+      <button class="mini gold" style="width:100%;margin-top:14px" onclick="addMember()">➕ 创建成员</button>
+      <div class="err" id="memberErr"></div>
+    </div>
+  </section>
+
+  <section id="v-node" class="hidden">
+    <div class="sec-title">可用节点</div>
+    <div id="nodeList"></div>
+    <div class="card guide" id="nodeGuide"></div>
+  </section>
+
+  <section id="v-sub" class="hidden">
+    <div class="sec-title">我的订阅</div>
+    <div class="copybox"><code id="subUrl">--</code><button class="mini gold" onclick="cpText($('subUrl').textContent)">复制</button></div>
+    <div class="sec-title">单节点分享链接</div>
+    <div class="copybox"><code id="shareUrl">--</code><button class="mini gold" onclick="cpText($('shareUrl').textContent)">复制</button></div>
+    <div class="sec-title">订阅二维码</div>
+    <div class="split"><img class="qr" id="qr" alt="QR" /><div class="guide" style="flex:1;min-width:260px">
+      <b>导入步骤</b><br/>1. 安装支持 Hysteria2 的客户端<br/>2. 新建订阅，粘贴上面的链接<br/>3. 节点名出现即成功
+    </div></div>
+  </section>
+</div>
+
+<script>
+const API='/api';
+let TOKEN=localStorage.getItem('ap_token')||'';
+let CFG={brand:'机场面板',domain:location.host};
+function $(id){return document.getElementById(id)}
+function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2000)}
+function fmt(b){b=Number(b)||0;if(b<1024)return b+' B';if(b<1048576)return (b/1024).toFixed(1)+' KB';if(b<1073741824)return (b/1048576).toFixed(2)+' MB';return (b/1073741824).toFixed(2)+' GB'}
+function hdr(){return {'Authorization':'Bearer '+TOKEN,'Content-Type':'application/json'}}
+async function api(path,opt={}){
+  const r=await fetch(API+path,{headers:hdr(),...opt});
+  const j=await r.json().catch(()=>({code:-1}));
+  if(j.code===50001){TOKEN='';localStorage.removeItem('ap_token');showLogin();throw new Error('登录失效')}
+  return j;
+}
+function applyCfg(){
+  document.title=CFG.brand+' · 管理后台';
+  $('loginBrand').textContent=CFG.brand;$('headBrand').textContent=CFG.brand;
+  $('hi').textContent='你好，'+CFG.brand+' 👋';
+}
+function showLogin(){$('login').classList.remove('hidden');$('main').classList.add('hidden')}
+function showMain(){$('login').classList.add('hidden');$('main').classList.remove('hidden')}
+async function doLogin(){
+  const u=$('u').value.trim(),p=$('p').value;
+  if(!u||!p){$('loginErr').textContent='请输入账号和密码';return}
+  $('loginBtn').disabled=true;$('loginErr').textContent='';
+  try{
+    const r=await fetch(API+'/hui/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u,pass:p})});
+    const j=await r.json();
+    if(j.code!==20000){$('loginErr').textContent=(j.message==='account not exist'||j.message==='wrong password')?'仅管理员可登录；成员请用订阅链接':(j.message||'登录失败');return}
+    TOKEN=j.data.accessToken;localStorage.setItem('ap_token',TOKEN);
+    $('who').textContent=u;$('avatar').textContent=(u[0]||'A').toUpperCase();
+    showMain();await refresh();
+  }catch(e){$('loginErr').textContent='网络错误：'+e.message}
+  finally{$('loginBtn').disabled=false}
+}
+function logout(){TOKEN='';localStorage.removeItem('ap_token');showLogin()}
+function tab(v){
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
+  ['dash','member','node','sub'].forEach(x=>$('v-'+x).classList.toggle('hidden',x!==v));
+  if(v==='member')loadMembers();if(v==='sub')loadMySub();
+}
+function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function cpText(t){navigator.clipboard.writeText(t).then(()=>toast('已复制')).catch(()=>toast('复制失败，请手动选中'))}
+async function refresh(){
+  try{
+    const [acc,sys,h2]=await Promise.all([
+      api('/hui/account/pageAccount?pageNum=1&pageSize=100'),
+      api('/hui/monitor/monitorSystem'),
+      api('/hui/monitor/monitorHysteria2')
+    ]);
+    const rows=(acc.data&&(acc.data.records||acc.data.list))||[];
+    const me=rows[0];
+    $('statUsers').textContent=rows.length;
+    $('statOnline').textContent=((h2.data||{}).deviceTotal||0)+' 台';
+    $('statVer').textContent=(h2.data||{}).version||'--';
+    if(me){
+      const q=Number(me.quota)||0;
+      $('statQuota').textContent=q<0?'不限':fmt(q);
+      const ex=Number(me.expireTime)||0;
+      $('expire').textContent=ex>253402300000000?'永久有效':new Date(ex).toLocaleString('zh-CN');
+    }
+    const s=sys.data||{};
+    const cpu=Math.round(s.cpuPercent||0),mem=Math.round(s.memPercent||0),disk=Math.round(s.diskPercent||0);
+    $('cpu').textContent=cpu+'%';$('cpuBar').style.width=cpu+'%';
+    $('mem').textContent=mem+'%';$('memBar').style.width=mem+'%';
+    $('disk').textContent=disk+'%';$('diskBar').style.width=disk+'%';
+    $('recentMembers').innerHTML=rows.slice(0,5).map(m=>'<div class="row"><span class="l">'+esc(m.username)+'</span><span class="r">↓ '+fmt(m.download)+' · 设备 '+(m.device||0)+'</span></div>').join('');
+  }catch(e){toast('刷新失败：'+e.message)}
+}
+async function loadMembers(){
+  try{
+    const j=await api('/hui/account/pageAccount?pageNum=1&pageSize=100');
+    const rows=(j.data&&(j.data.records||j.data.list))||[];
+    $('memberList').innerHTML=rows.map(m=>{
+      const q=Number(m.quota)||0,d=Number(m.download)||0,u=Number(m.upload)||0;
+      const ex=Number(m.expireTime)||0,exp=ex>253402300000000?'永久':new Date(ex).toLocaleDateString('zh-CN');
+      return '<div class="member"><div class="top"><div><div class="nm">'+esc(m.username)+(m.role==='admin'?' <span class="tag">管理员</span>':'')+'</div>'+
+        '<div class="meta">配额 '+(q<0?'不限':fmt(q))+' · ↓'+fmt(d)+' ↑'+fmt(u)+' · 设备 '+(m.device||0)+'/'+(m.deviceNo||0)+' · 到期 '+exp+(m.remark?' · '+esc(m.remark):'')+'</div></div>'+
+        '<div><button class="mini gold" onclick="getSub('+m.id+')">复制订阅</button>'+
+        (m.role!=='admin'?' <button class="mini bad" onclick="delMember('+m.id+',\''+esc(m.username)+'\')">删除</button>':'')+'</div></div></div>';
+    }).join('');
+  }catch(e){toast('加载失败：'+e.message)}
+}
+async function getSub(id){
+  try{const j=await api('/sub/'+id);if(j.code!==20000){toast('获取失败');return}cpText('https://'+CFG.domain+'/hui/'+j.data.conPass)}
+  catch(e){toast('网络错误')}
+}
+async function addMember(){
+  const u=$('mu').value.trim(),p=$('mp').value||'Member123456';
+  const q=Number($('mq').value),dev=Number($('md').value)||3,remark=$('mr').value.trim(),e=$('me').value;
+  if(u.length<6||u.length>32){$('memberErr').textContent='用户名需 6–32 位';return}
+  const expire=e?new Date(e).getTime():new Date(Date.now()+365*86400000).getTime();
+  const rand=Math.random().toString(36).slice(2,10)+Math.random().toString(36).slice(2,6);
+  const body={username:u,pass:p,conPass:rand,quota:q,expireTime:expire,deviceNo:dev,deleted:0,remark:remark};
+  $('memberErr').textContent='';
+  try{
+    const j=await api('/hui/account/saveAccount',{method:'POST',body:JSON.stringify(body)});
+    if(j.code!==20000){$('memberErr').textContent=j.message||'创建失败';return}
+    toast('成员 '+u+' 已创建');$('mu').value='';$('mr').value='';loadMembers();
+  }catch(e){$('memberErr').textContent='网络错误'}
+}
+async function delMember(id,name){
+  if(!confirm('确认删除 '+name+'？'))return;
+  try{const j=await api('/hui/account/deleteAccount',{method:'POST',body:JSON.stringify({id:id})});
+    if(j.code===20000){toast('已删除');loadMembers()}else toast('失败：'+j.message)}
+  catch(e){toast('网络错误')}
+}
+async function loadMySub(){
+  try{
+    const j=await api('/me/sub');if(j.code!==20000){toast('获取失败');return}
+    const c=j.data.conPass;
+    $('subUrl').textContent='https://'+CFG.domain+'/hui/'+c;
+    $('shareUrl').textContent='hysteria2://'+c+'@'+CFG.domain+':443/?sni='+CFG.domain+'#'+CFG.brand;
+    const q=await api('/hui/hysteria2/hysteria2SubscribeUrl?accountId='+j.data.id+'&protocol=clash&host='+CFG.domain);
+    if(q.code===20000&&q.data&&q.data.qrCode)$('qr').src='data:image/png;base64,'+q.data.qrCode;
+  }catch(e){toast('加载失败')}
+}
+(async()=>{
+  try{const r=await fetch(API+'/config');const j=await r.json();if(j.code===20000)CFG=j.data}catch(e){}
+  applyCfg();
+  if(TOKEN){showMain();refresh()}
+})();
+</script>
+</body>
+</html>
