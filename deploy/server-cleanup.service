@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly safe server cleanup
+[Service]
+Type=oneshot
+Environment=CLEAN_MODE=apply
+Environment=CLEAN_LEVEL=safe
+Environment=PROTECT_DIRS=/opt/your-app/data /etc/your-app
+ExecStart=/opt/airport-panel/scripts/server-cleanup.sh
+Nice=19
+IOSchedulingClass=idle
