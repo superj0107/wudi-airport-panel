@@ -107,11 +107,15 @@ nav button.on{background:linear-gradient(135deg,#f5c45122,#8b6cf022);color:var(-
     <div class="card">
       <div class="form-grid">
         <div class="field" style="margin:0"><label>用户名（6–32 位）</label><input id="mu" /></div>
-        <div class="field" style="margin:0"><label>备注</label><input id="mr" /></div>
-        <div class="field" style="margin:0"><label>配额（GB，-1 不限）</label><input id="mq" type="number" value="100" /></div>
-        <div class="field" style="margin:0"><label>设备数上限</label><input id="md" type="number" value="3" /></div>
-        <div class="field" style="margin:0"><label>有效期至（留空=1年）</label><input id="me" type="datetime-local" /></div>
-        <div class="field" style="margin:0"><label>登录密码</label><input id="mp" type="password" value="Member123456" /></div>
+        <div class="field" style="margin:0"><label>备注（选填）</label><input id="mr" /></div>
+        <div class="field" style="margin:0"><label>配额（GB，-1 不限）</label><input id="mq" type="number" value="100" min="-1" /></div>
+        <div class="field" style="margin:0"><label>设备数上限</label><input id="md" type="number" value="3" min="1" /></div>
+        <div class="field" style="margin:0;grid-column:1/-1"><label>有效期</label>
+          <select id="me" style="width:100%;padding:12px 13px;background:#0e1119;border:1px solid var(--line);border-radius:10px;color:var(--txt);font-size:14px">
+            <option value="365">1 年（默认）</option><option value="90">3 个月</option>
+            <option value="30">1 个月</option><option value="7">7 天</option><option value="0">永久</option>
+          </select>
+        </div>
       </div>
       <button class="mini gold" style="width:100%;margin-top:14px" onclick="addMember()">➕ 创建成员</button>
       <div class="err" id="memberErr"></div>
@@ -224,11 +228,13 @@ async function getSub(id){
   catch(e){toast('网络错误')}
 }
 async function addMember(){
-  const u=$('mu').value.trim(),p=$('mp').value||'Member123456';
-  const q=Number($('mq').value),dev=Number($('md').value)||3,remark=$('mr').value.trim(),e=$('me').value;
+  const u=$('mu').value.trim();
+  const q=Number($('mq').value),dev=Number($('md').value)||3,remark=$('mr').value.trim();
+  const days=Number($('me').value)||0;
   if(u.length<6||u.length>32){$('memberErr').textContent='用户名需 6–32 位';return}
-  const expire=e?new Date(e).getTime():new Date(Date.now()+365*86400000).getTime();
+  const expire=days?Date.now()+days*86400000:253402300000000;
   const rand=Math.random().toString(36).slice(2,10)+Math.random().toString(36).slice(2,6);
+  const p='M'+rand;
   const body={username:u,pass:p,conPass:rand,quota:q,expireTime:expire,deviceNo:dev,deleted:0,remark:remark};
   $('memberErr').textContent='';
   try{
