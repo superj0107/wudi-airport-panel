@@ -105,6 +105,42 @@ def public_config():
     return {"code": 20000, "data": {"brand": BRAND_NAME, "domain": PUBLIC_DOMAIN}}
 
 
+def system_metrics():
+    """准确的系统指标：直接读 /proc 与 df（h-ui 的 diskPercent 有 bug 恒为 0）。"""
+    cpu = 0.0
+    try:
+        def sample():
+            with open("/proc/stat") as f:
+                p = [int(x) for x in f.readline().split()[1:]]
+            return p[3], sum(p)          # idle, total
+        i1, t1 = sample()
+        time.sleep(0.2)
+        i2, t2 = sample()
+        dt = t2 - t1
+        cpu = round((1 - (i2 - i1) / dt) * 100, 1) if dt else 0.0
+    except Exception:
+        pass
+    mem_pct = 0.0
+    try:
+        vals = {}
+        for line in open("/proc/meminfo"):
+            k, _, v = line.partition(":")
+            vals[k] = int(v.strip().split()[0])
+        total, avail = vals.get("MemTotal", 0), vals.get("MemAvailable", 0)
+        if total:
+            mem_pct = round((total - avail) / total * 100, 1)
+    except Exception:
+        pass
+    disk_pct = 0.0
+    try:
+        import subprocess
+        out = subprocess.check_output(["df", "-P", "/"], text=True, timeout=5)
+        disk_pct = float(out.strip().splitlines()[-1].split()[4].rstrip("%"))
+    except Exception:
+        pass
+    return {"code": 20000, "data": {"cpuPercent": cpu, "memPercent": mem_pct, "diskPercent": disk_pct}}
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -169,7 +205,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _route(self):
         path = urlsplit(self.path).path
-        if path == "/api/config":
+        if path == "/api/sysinfo":
+            v = verify_token(self.headers.get("Authorization", ""))
+            if not v:
+                self._send(401, b'{"code":50001,"message":"login required"}', "application/json"); return
+            self._send(200, json.dumps(system_metrics()).encode(), "application/json")
+        elif path == "/api/config":
             self._send(200, json.dumps(public_config()).encode(), "application/json")
         elif path == "/api/me/sub" or path.startswith("/api/sub/"):
             self._conpass_endpoint()

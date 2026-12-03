@@ -187,7 +187,7 @@ async function refresh(){
   try{
     const [acc,sys,h2]=await Promise.all([
       api('/hui/account/pageAccount?pageNum=1&pageSize=100'),
-      api('/hui/monitor/monitorSystem'),
+      api('/sysinfo'),
       api('/hui/monitor/monitorHysteria2')
     ]);
     const rows=(acc.data&&(acc.data.records||acc.data.list))||[];
@@ -199,7 +199,7 @@ async function refresh(){
       const q=Number(me.quota)||0;
       $('statQuota').textContent=q<0?'不限':fmt(q);
       const ex=Number(me.expireTime)||0;
-      $('expire').textContent=ex>253402300000000?'永久有效':new Date(ex).toLocaleString('zh-CN');
+      $('expire').textContent=ex>4102444800000?'永久有效':new Date(ex).toLocaleString('zh-CN');
     }
     const s=sys.data||{};
     const cpu=Math.round(s.cpuPercent||0),mem=Math.round(s.memPercent||0),disk=Math.round(s.diskPercent||0);
@@ -215,7 +215,7 @@ async function loadMembers(){
     const rows=(j.data&&(j.data.records||j.data.list))||[];
     $('memberList').innerHTML=rows.map(m=>{
       const q=Number(m.quota)||0,d=Number(m.download)||0,u=Number(m.upload)||0;
-      const ex=Number(m.expireTime)||0,exp=ex>253402300000000?'永久':new Date(ex).toLocaleDateString('zh-CN');
+      const ex=Number(m.expireTime)||0,exp=ex>4102444800000?'永久':new Date(ex).toLocaleDateString('zh-CN');
       return '<div class="member"><div class="top"><div><div class="nm">'+esc(m.username)+(m.role==='admin'?' <span class="tag">管理员</span>':'')+'</div>'+
         '<div class="meta">配额 '+(q<0?'不限':fmt(q))+' · ↓'+fmt(d)+' ↑'+fmt(u)+' · 设备 '+(m.device||0)+'/'+(m.deviceNo||0)+' · 到期 '+exp+(m.remark?' · '+esc(m.remark):'')+'</div></div>'+
         '<div><button class="mini gold" onclick="getSub('+m.id+')">复制订阅</button>'+
@@ -232,7 +232,7 @@ async function addMember(){
   const q=Number($('mq').value),dev=Number($('md').value)||3,remark=$('mr').value.trim();
   const days=Number($('me').value)||0;
   if(u.length<6||u.length>32){$('memberErr').textContent='用户名需 6–32 位';return}
-  const expire=days?Date.now()+days*86400000:253402300000000;
+  const expire=days?Date.now()+days*86400000:4102444800000;
   const rand=Math.random().toString(36).slice(2,10)+Math.random().toString(36).slice(2,6);
   const p='M'+rand;
   const body={username:u,pass:p,conPass:rand,quota:q,expireTime:expire,deviceNo:dev,deleted:0,remark:remark};
