@@ -66,7 +66,11 @@ th{color:var(--sub);font-weight:500;font-size:12px}
 .toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;padding:12px 22px;border-radius:10px;font-size:14px;opacity:0;transition:.25s;z-index:99;pointer-events:none}
 .toast.show{opacity:1;transform:translateX(-50%)}
 .clients{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
-.client{display:flex;align-items:center;gap:10px;padding:14px;border:1px solid var(--line);border-radius:12px;font-size:14px}
+.client{display:flex;align-items:center;gap:10px;padding:14px;border:1px solid var(--line);border-radius:12px;font-size:14px;color:var(--ink);text-decoration:none;position:relative;transition:border-color .15s,background .15s}
+a.client:hover{border-color:var(--gold);background:#fffdf7}
+.client .body{flex:1;min-width:0}
+.client .cp-sub{position:relative;z-index:2;flex:none;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--sub);font-size:11px;cursor:pointer}
+.client .cp-sub:hover{border-color:var(--gold);color:#a67c00}
 .form-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
 @media(max-width:600px){.form-grid{grid-template-columns:1fr}}
 #v-admin .field label{color:var(--sub)}
@@ -116,7 +120,6 @@ th{color:var(--sub);font-weight:500;font-size:12px}
       <a data-v="nodes"><span class="ic">◈</span>节点</a>
       <a data-v="traffic"><span class="ic">▥</span>流量</a>
       <a data-v="clients"><span class="ic">↓</span>客户端</a>
-      <a data-v="invite"><span class="ic">🎁</span>邀请</a>
       <a data-v="admin" id="navAdmin" style="display:none"><span class="ic">⚙</span>管理</a>
     </nav>
     <a class="nav" onclick="logout()" style="margin-bottom:8px"><span class="ic">⏻</span>退出</a>
@@ -180,19 +183,13 @@ th{color:var(--sub);font-weight:500;font-size:12px}
     <section class="section" id="v-clients">
       <div class="card"><h3>下载客户端 <small>选择你的设备</small></h3>
         <div class="clients">
-          <div class="client"><div class="ci">▣</div><div><b>Windows</b><span>Clash Verge</span></div></div>
-          <div class="client"><div class="ci">◐</div><div><b>macOS</b><span>Clash Verge</span></div></div>
-          <div class="client"><div class="ci">▯</div><div><b>iOS</b><span>Shadowrocket</span></div></div>
-          <div class="client"><div class="ci">◈</div><div><b>Android</b><span>Clash Meta</span></div></div>
-          <div class="client"><div class="ci">⌘</div><div><b>Linux</b><span>sing-box</span></div></div>
-          <div class="client"><div class="ci">▤</div><div><b>TV</b><span>clash.verge</span></div></div>
+          <a class="client" href="https://github.com/clash-verge-rev/clash-verge-rev/releases/latest" target="_blank" rel="noopener"><div class="ci">▣</div><div class="body"><b>Windows</b><span>Clash Verge</span></div><button type="button" class="cp-sub" onclick="copySub(event)">复制订阅</button></a>
+          <a class="client" href="https://github.com/clash-verge-rev/clash-verge-rev/releases/latest" target="_blank" rel="noopener"><div class="ci">◐</div><div class="body"><b>macOS</b><span>Clash Verge</span></div><button type="button" class="cp-sub" onclick="copySub(event)">复制订阅</button></a>
+          <a class="client" href="https://apps.apple.com/us/app/shadowrocket/id932747118" target="_blank" rel="noopener"><div class="ci">▯</div><div class="body"><b>iOS</b><span>Shadowrocket</span></div><button type="button" class="cp-sub" onclick="copySub(event)">复制订阅</button></a>
+          <a class="client" href="https://github.com/MetaCubeX/ClashMetaForAndroid/releases/latest" target="_blank" rel="noopener"><div class="ci">◈</div><div class="body"><b>Android</b><span>Clash Meta</span></div><button type="button" class="cp-sub" onclick="copySub(event)">复制订阅</button></a>
+          <a class="client" href="https://github.com/SagerNet/sing-box/releases/latest" target="_blank" rel="noopener"><div class="ci">⌘</div><div class="body"><b>Linux</b><span>sing-box</span></div><button type="button" class="cp-sub" onclick="copySub(event)">复制订阅</button></a>
+          <a class="client" href="https://github.com/clash-verge-rev/clash-verge-rev/releases/latest" target="_blank" rel="noopener"><div class="ci">▤</div><div class="body"><b>TV</b><span>clash.verge</span></div><button type="button" class="cp-sub" onclick="copySub(event)">复制订阅</button></a>
         </div>
-      </div>
-    </section>
-
-    <section class="section" id="v-invite">
-      <div class="card"><h3>邀请有礼</h3>
-        <p style="color:var(--sub);font-size:14px;line-height:2">邀请好友使用 RJHK，双方均可得流量奖励。<br/>邀请链接：<span class="code" id="inviteUrl" style="display:inline;padding:4px 8px">--</span></p>
       </div>
     </section>
 
@@ -237,19 +234,38 @@ let TOKEN=localStorage.getItem('rjhk_token')||'', ME=null, IS_ADMIN=false;
 function fmt(b){b=Number(b)||0;if(b<1024)return b+' B';if(b<1048576)return (b/1024).toFixed(1)+' KB';if(b<1073741824)return (b/1048576).toFixed(1)+' MB';return (b/1073741824).toFixed(2)+' GB'}
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2200)}
 /* ---- 有效期弹窗 ---- */
-let DP={value:365,label:'1 年',temp:365,year:0,month:0};
-function openDatePicker(){
+let DP={value:365,label:'1 年',temp:365,year:0,month:0,onConfirm:null};
+function openDatePicker(initial,onConfirm){
   const now=new Date();DP.year=now.getFullYear();DP.month=now.getMonth();
-  DP.temp=DP.value;renderCal();
+  DP.onConfirm=onConfirm||null;
+  // 初始值：数字天数 / 'perm' / Date / 时间戳(ms) 均可
+  let v=(initial===undefined||initial===null||initial==='')?365:initial;
+  if(typeof v==='number'&&v>1e11){ // 毫秒时间戳：反推成具体日期；永久哨兵直接识别
+    if(v>=253402300000000) v='perm';
+    else v=new Date(v);
+  }
+  DP.temp=(v==='perm')?'perm':(v instanceof Date?v:Number(v));
+  DP.label=(v instanceof Date)?v.toLocaleDateString('zh-CN'):fmtDaysLabel(DP.temp);
+  if(v instanceof Date){DP.year=v.getFullYear();DP.month=v.getMonth()}
+  renderCal();
   document.querySelectorAll('.quick-dates button').forEach(b=>b.classList.toggle('on',String(b.dataset.v)===String(DP.temp)));
+  $$selDaySafe(v instanceof Date?v.getDate():0);
   $('dateModal').classList.add('on');
 }
 function closeDatePicker(){$('dateModal').classList.remove('on')}
+function $$selDaySafe(d){if(!d)return;[...$('calGrid').querySelectorAll('button')].forEach(b=>{if(b.textContent==String(d)&&!b.classList.contains('empty'))b.classList.add('sel')})}
 function pickQuick(v,label){DP.temp=(v==='perm')?'perm':Number(v);DP.label=label;document.querySelectorAll('.quick-dates button').forEach(b=>b.classList.toggle('on',String(b.dataset.v)===String(v)));renderCal()}
 document.querySelectorAll('.quick-dates button').forEach(b=>b.onclick=()=>{
   const v=b.dataset.v, lbl=b.textContent.trim();pickQuick(v,lbl);
 });
 function fmtDaysLabel(days){if(days==='perm')return '永久';if(days===30)return '1 个月';if(days===90)return '3 个月';if(days===365)return '1 年';return days+' 天'}
+// 把日期选择器的值统一转成毫秒时间戳（存库格式）
+function expToMs(v){
+  if(v==='perm')return 253402300799000;
+  if(v instanceof Date)return v.getTime()+86399999;
+  if(typeof v==='number'&&v<100000)return Date.now()+v*86400000; // 天数
+  return Number(v)+86399999;
+}
 function calMove(n){DP.month+=n;if(DP.month<0){DP.month=11;DP.year--}if(DP.month>11){DP.month=0;DP.year++}renderCal()}
 function renderCal(){
   $('calTitle').textContent=DP.year+' 年 '+(DP.month+1)+' 月';
@@ -265,6 +281,9 @@ function $$selDay(d){[...$('calGrid').querySelectorAll('button')].forEach(b=>{if
 function confirmDate(){
   DP.value=DP.temp instanceof Date?DP.temp.getTime():DP.temp;
   DP.label=DP.temp instanceof Date?DP.temp.toLocaleDateString('zh-CN'):fmtDaysLabel(DP.temp);
+  if(DP.onConfirm){
+    const cb=DP.onConfirm;DP.onConfirm=null;closeDatePicker();cb(DP.value);return;
+  }
   $('ne').value=DP.value;
   $('neBtn').textContent=DP.label;
   closeDatePicker();
@@ -285,7 +304,7 @@ function tab(v){
   document.querySelectorAll('#nav a[data-v]').forEach(a=>a.classList.toggle('on',a.dataset.v===v));
   document.querySelectorAll('.section').forEach(s=>s.classList.remove('on'));
   $('v-'+v).classList.add('on');
-  $('pageTitle').textContent={dash:'总览',sub:'我的订阅',nodes:'节点列表',traffic:'流量明细',clients:'客户端下载',invite:'邀请有礼',admin:'成员管理'}[v]||v;
+  $('pageTitle').textContent={dash:'总览',sub:'我的订阅',nodes:'节点列表',traffic:'流量明细',clients:'客户端下载',admin:'成员管理'}[v]||v;
   if(v==='admin'&&IS_ADMIN)loadAdmin();
 }
 document.querySelectorAll('#nav a[data-v]').forEach(a=>a.onclick=()=>tab(a.dataset.v));
@@ -304,7 +323,6 @@ async function loadAll(){
   const si=await api('/api/sysinfo');
   if(si.code===0){$('sysCpu').textContent=si.data.cpu+'%';$('sysMem').textContent=si.data.mem+'%';$('sysDisk').textContent=si.data.disk+'%'}
   const sub=await api('/api/sub');if(sub.code===0)$('subUrl').textContent=sub.data.url;
-  $('inviteUrl').textContent=location.origin+'/sub/'+ME.con_pass;
   const nodes=await api('/api/nodes');
   if(nodes.code===0)$('nodeList').innerHTML=nodes.data.map(n=>`<div class="row"><span class="l"><b>${n.name}</b><br><span style="font-size:12px">${n.proto} · ${n.addr}</span></span><span class="r"><span class="tag ok">${n.status}</span><br><span style="font-size:12px">${n.tag}</span></span></div>`).join('');
   const tr=await api('/api/traffic');
@@ -357,11 +375,18 @@ async function editMember(id){
   const q=prompt('流量配额（GB，-1 不限）：', u.quota<0?-1:(u.quota/1073741824).toFixed(0));if(q===null)return;
   const d=prompt('设备数上限：',u.device_no);if(d===null)return;
   const r=prompt('备注：',u.remark||'');if(r===null)return;
-  const j=await api('/api/admin/user/'+id,{method:'POST',body:{quota:Math.round(Number(q)*1073741824),device_no:Number(d),remark:r}});
-  if(j.code){toast(j.message);return}
-  toast('已保存');loadAdmin();
+  if(isNaN(Number(q))||Number(q)<-1||isNaN(Number(d))||Number(d)<1){toast('配额或设备数非法');return}
+  // 当前有效期反填：永久哨兵 / 毫秒时间戳
+  const curExp=(!u.expire_time||u.expire_time>=253402300000000)?'perm':(u.expire_time>1e12?u.expire_time:u.expire_time*1000);
+  openDatePicker(curExp,async function(exp){
+    const body={quota:Math.round(Number(q)*1073741824),device_no:Number(d),remark:r,expire_time:expToMs(exp)};
+    const j=await api('/api/admin/user/'+id,{method:'POST',body});
+    if(j.code){toast(j.message);return}
+    toast('已保存');loadAdmin();
+  });
 }
 function cp(id){navigator.clipboard.writeText($(id).textContent).then(()=>toast('已复制')).catch(()=>toast('复制失败'))}
+function copySub(e){e.preventDefault();e.stopPropagation();const u=$('subUrl')?.textContent||'';if(!u||u==='--'){toast('订阅链接未加载');return}navigator.clipboard.writeText(u).then(()=>toast('订阅链接已复制')).catch(()=>toast('复制失败'))}
 $('ne').value='365';
 (async function boot(){
   if(!TOKEN) return;
