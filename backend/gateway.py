@@ -266,7 +266,9 @@ class H(http.server.BaseHTTPRequestHandler):
                         c.close(); self._send(200,{'code':1,'message':'配额/设备数非法'}); return
                     c.execute('insert into users(username,pass_hash,con_pass,quota,download,upload,device_no,expire_time,enabled,role,remark,created_at,updated_at) values(?,?,?,?,0,0,?,?,?,?,?,?,?)',
                               (username,ph,cp,quota,dev,exp,1,'member',str(b.get('remark',''))[:200],int(time.time()),int(time.time())))
-                    c.commit(); c.close(); self._send(200,{'code':0,'conPass':cp}); return
+                    c.commit()
+                    new=c.execute('select id,username,con_pass,quota,download,upload,device_no,expire_time,enabled,role,remark from users where username=?',(username,)).fetchone()
+                    c.close(); self._send(200,{'code':0,'conPass':cp,'user':dict(new)}); return
                 if path.startswith('/api/admin/user/') and self.command=='POST':
                     # 编辑账号：/api/admin/user/<id>
                     uid=int(path.rsplit('/',1)[-1]); b=self._body()
