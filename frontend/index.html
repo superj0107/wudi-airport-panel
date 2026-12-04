@@ -98,6 +98,13 @@ a.client:hover{border-color:var(--gold);background:#fffdf7}
 .modal-foot button{flex:1;padding:11px;border:0;border-radius:10px;cursor:pointer;font-size:14px}
 .modal-foot .cancel{background:#f0f1f4;color:var(--ink)}
 .modal-foot .ok{background:linear-gradient(135deg,var(--gold),var(--gold2));color:#1a1405;font-weight:700}
+/* 编辑成员弹窗：字段区 */
+.edit-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+@media(max-width:600px){.edit-grid{grid-template-columns:1fr}}
+.edit-grid label{display:block;color:var(--sub);font-size:12px;margin-bottom:6px}
+.edit-grid input,.edit-grid .date-btn{width:100%;padding:11px 12px;background:#f7f8fa;border:1px solid var(--line);border-radius:10px;color:var(--ink);font-size:14px;box-sizing:border-box}
+.edit-grid input:focus{border-color:var(--gold);background:#fff}
+.edit-err{color:var(--bad);font-size:13px;margin-top:10px;min-height:18px}
 .client b{display:block}.client span{font-size:11px;color:var(--sub)}
 .ci{width:34px;height:34px;border-radius:9px;background:var(--ink);color:#fff;display:grid;place-items:center;font-size:16px}
 </style>
@@ -211,6 +218,21 @@ a.client:hover{border-color:var(--gold);background:#fffdf7}
       </div>
     </section>
   </main>
+</div>
+<div class="modal" id="editModal">
+  <div class="modal-card" style="width:min(520px,94vw)">
+    <h3 id="editTitle">编辑成员</h3>
+    <div class="edit-grid">
+      <div><label>流量配额（GB，-1 不限）</label><input id="eq" type="number"/></div>
+      <div><label>设备数上限</label><input id="ed" type="number"/></div>
+      <div><label>备注</label><input id="er" type="text"/></div>
+      <div><label>登录密码（留空=不改）</label><input id="ep" type="password" placeholder="留空保持原密码"/></div>
+      <div style="grid-column:1/-1"><label>有效期</label><button type="button" id="eExpBtn" class="date-btn" onclick="openEditDate()">--</button><input id="eExp" type="hidden"/></div>
+      <div style="grid-column:1/-1"><label>状态</label><button type="button" id="eEnabled" class="date-btn" onclick="toggleEditEnabled()">启用</button></div>
+    </div>
+    <div class="edit-err" id="editErr"></div>
+    <div class="modal-foot"><button class="cancel" onclick="closeEdit()">取消</button><button class="ok" onclick="saveEdit()">保存</button></div>
+  </div>
 </div>
 <div class="modal" id="dateModal">
   <div class="modal-card">
@@ -331,8 +353,10 @@ async function loadAll(){
 async function loadAdmin(){
   const j=await api('/api/admin/users');if(j.code!==0)return;
   $('memberCount').textContent=j.data.length;
-  $('adminRows').innerHTML=j.data.map(u=>{
-    const used=u.download+u.upload;
+$('adminRows').innerHTML=j.data.map(adminRow).join('');
+}
+function adminRow(u){
+    const used=(u.download||0)+(u.upload||0);
     const q=u.quota<0?'不限':fmt(u.quota);
     const forever=!u.expire_time||u.expire_time>=253402300000000;
     const exp=forever?'永久':new Date(u.expire_time>1e12?u.expire_time:u.expire_time*1000).toLocaleDateString('zh-CN');
@@ -347,7 +371,6 @@ async function loadAdmin(){
         <button class="mini" onclick="resetTraffic(${u.id})">重置流量</button>
         ${u.role!=='admin'?`<button class="mini" style="color:var(--bad)" onclick="delMember(${u.id},'${esc(u.username)}')">删除</button>`:''}
       </td></tr>`;
-  }).join('');
 }
 function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function toggle(id,en){const j=await api('/api/admin/toggle/'+id,{method:'POST',body:{enabled:!!en}});if(j.code)toast(j.message);loadAdmin()}
@@ -355,35 +378,65 @@ async function resetTraffic(id){if(!confirm('确认重置该成员流量计数�
 async function delMember(id,name){if(!confirm('确认删除 '+name+'？其订阅立即失效。'))return;const j=await api('/api/admin/delete/'+id,{method:'POST',body:{}});toast(j.code?j.message:'已删除');loadAdmin()}
 async function addMember(){
   const err=$('adminErr');err.textContent='';
+  const btn=document.querySelector("#v-admin button[onclick='addMember()']");
+  if(btn&&btn.disabled)return;
   const u=$('nu').value.trim(), q=Number($('nq').value), d=Number($('nd').value)||3;
   if(!/^[\w.\-]{3,32}$/.test(u)){err.textContent='用户名需 3-32 位字母数字._-';return}
   if(!isFinite(q)||q< -1){err.textContent='配额非法';return}
   const v=$('ne').value||'365';
   let exp;
-  if(v==='perm') exp=253402300799000;                    // 永久哨兵
-  else if(/^\d+$/.test(v) && Number(v)<100000) exp=Date.now()+Number(v)*86400000;  // 天数
-  else exp=Number(v)+86399999;                            // 具体日期（当天 23:59:59）
-  const j=await api('/api/admin/user',{method:'POST',body:{username:u,quota:q*1073741824,device_no:d,expire_time:exp,pass:$('np').value||'Member123456',remark:$('nr').value.trim()}});
-  if(j.code){err.textContent=j.message;return}
-  toast('已创建。订阅：'+location.origin+'/sub/'+j.conPass);
-  $('nu').value='';$('nr').value='';
-  DP.value=365;DP.temp=365;DP.label='1 年';$('ne').value='365';$('neBtn').textContent='1 年（默认）';
-  loadAdmin();
+  if(v==='perm') exp=253402300799000;
+  else if(/^\d+$/.test(v) && Number(v)<100000) exp=Date.now()+Number(v)*86400000;
+  else exp=Number(v)+86399999;
+  if(btn){btn.disabled=true;btn.textContent='创建中…'}
+  try{
+    const j=await api('/api/admin/user',{method:'POST',body:{username:u,quota:q*1073741824,device_no:d,expire_time:exp,pass:$('np').value||'Member123456',remark:$('nr').value.trim()}});
+    if(j.code){err.textContent=j.message||'创建失败';return}
+    // 乐观更新：用后端返回的完整 user 直接插一行，省掉一次全量往返
+    const nu=j.user||{id:'?',username:u,con_pass:j.conPass,quota:q*1073741824,download:0,upload:0,device_no:d,expire_time:exp,enabled:1,role:'member',remark:$('nr').value.trim()};
+    $('adminRows').insertAdjacentHTML('beforeend',adminRow(nu));
+    const cnt=parseInt($('memberCount').textContent||'0');$('memberCount').textContent=(isNaN(cnt)?0:cnt)+1;
+    toast('已创建。订阅：'+location.origin+'/sub/'+j.conPass);
+    $('nu').value='';$('nr').value='';
+    DP.value=365;DP.temp=365;DP.label='1 年';$('ne').value='365';$('neBtn').textContent='1 年（默认）';
+  } finally { if(btn){btn.disabled=false;btn.textContent='➕ 创建成员'} }
 }
+let EDIT_ID=null, EDIT_ENABLED=true;
 async function editMember(id){
   const rows=await api('/api/admin/users');const u=rows.data.find(x=>x.id===id);if(!u)return;
-  const q=prompt('流量配额（GB，-1 不限）：', u.quota<0?-1:(u.quota/1073741824).toFixed(0));if(q===null)return;
-  const d=prompt('设备数上限：',u.device_no);if(d===null)return;
-  const r=prompt('备注：',u.remark||'');if(r===null)return;
-  if(isNaN(Number(q))||Number(q)<-1||isNaN(Number(d))||Number(d)<1){toast('配额或设备数非法');return}
-  // 当前有效期反填：永久哨兵 / 毫秒时间戳
-  const curExp=(!u.expire_time||u.expire_time>=253402300000000)?'perm':(u.expire_time>1e12?u.expire_time:u.expire_time*1000);
-  openDatePicker(curExp,async function(exp){
-    const body={quota:Math.round(Number(q)*1073741824),device_no:Number(d),remark:r,expire_time:expToMs(exp)};
-    const j=await api('/api/admin/user/'+id,{method:'POST',body});
-    if(j.code){toast(j.message);return}
-    toast('已保存');loadAdmin();
-  });
+  EDIT_ID=id;EDIT_ENABLED=!!u.enabled;
+  $('editTitle').textContent='编辑成员 · '+u.username;
+  $('eq').value=(u.quota<0?-1:(u.quota/1073741824).toFixed(0));
+  $('ed').value=u.device_no;
+  $('er').value=u.remark||'';
+  $('ep').value='';
+  $('editErr').textContent='';
+  // 有效期反填
+  const perm=(!u.expire_time||u.expire_time>=253402300000000);
+  EDIT_EXP=perm?'perm':(u.expire_time>1e12?u.expire_time:u.expire_time*1000);
+  $('eExp').value=EDIT_EXP;
+  $('eExpBtn').textContent=perm?'永久':new Date(EDIT_EXP).toLocaleDateString('zh-CN');
+  $('eEnabled').textContent=EDIT_ENABLED?'启用':'停用';
+  $('editModal').classList.add('on');
+}
+function closeEdit(){$('editModal').classList.remove('on');EDIT_ID=null}
+function toggleEditEnabled(){EDIT_ENABLED=!EDIT_ENABLED;$('eEnabled').textContent=EDIT_ENABLED?'启用':'停用'}
+let EDIT_EXP='perm';
+function openEditDate(){openDatePicker(EDIT_EXP,function(v){
+  EDIT_EXP=v;$('eExp').value=v;
+  $('eExpBtn').textContent=(v==='perm')?'永久':new Date(v).toLocaleDateString('zh-CN');
+})}
+async function saveEdit(){
+  if(EDIT_ID===null)return;
+  const err=$('editErr');err.textContent='';
+  const q=Number($('eq').value), d=Number($('ed').value);
+  if(!isFinite(q)||q<-1){err.textContent='配额非法';return}
+  if(!isFinite(d)||d<1||d>100){err.textContent='设备数须 1-100';return}
+  const body={quota:Math.round(q*1073741824),device_no:d,remark:$('er').value,expire_time:expToMs(EDIT_EXP),enabled:EDIT_ENABLED};
+  const pw=$('ep').value;if(pw)body.pass=pw;
+  const j=await api('/api/admin/user/'+EDIT_ID,{method:'POST',body});
+  if(j.code){err.textContent=j.message||'保存失败';return}
+  toast('已保存');closeEdit();loadAdmin();
 }
 function copyText(text,okMsg){
   text=String(text||'');
