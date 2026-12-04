@@ -197,15 +197,22 @@ tcp-concurrent: true
 proxies:
 {nodes}
 proxy-groups:
-  - name: "🚀 自动选择"
+  # 第一层：HY2 三档自动测速（UDP 正常时 fastest）
+  - name: "HY2-自动测速"
     type: url-test
     url: "http://cp.cloudflare.com/generate_204"
     interval: 120
     tolerance: 20
-    proxies: ["RJHK-HY2-BRUTAL-40","RJHK-HY2-BRUTAL-30","RJHK-HY2-BRUTAL-20"]
+    proxies: ["RJHK-HY2-BRUTAL-40","RJHK-HY2-BRUTAL-30","RJHK-HY2-BRUTAL-20","RJHK-HY2-BBR"]
+  # 第二层：自动兜底 —— HY2 全挂时自动切 TCP(Reality)，再不行直连
+  - name: "🚀 自动选择"
+    type: fallback
+    url: "http://cp.cloudflare.com/generate_204"
+    interval: 60
+    proxies: ["HY2-自动测速",{reality_ref}"DIRECT"]
   - name: "🚀 节点选择"
     type: select
-    proxies: ["🚀 自动选择","RJHK-HY2-BBR","RJHK-HY2-BRUTAL-40",{reality_ref}DIRECT]
+    proxies: ["🚀 自动选择","HY2-自动测速","RJHK-HY2-BBR","RJHK-HY2-BRUTAL-40",{reality_ref}DIRECT]
 rules:
   - DOMAIN-SUFFIX,cn,DIRECT
   - GEOIP,CN,DIRECT
@@ -270,7 +277,7 @@ class H(http.server.BaseHTTPRequestHandler):
             else:
                 body,ct,ext=gen_subscription(r['con_pass'],r['username']),'text/yaml; charset=utf-8','yaml'
             extra={'Subscription-Userinfo':f'upload={r["upload"]}; download={r["download"]}; total={r["quota"]}; expire={r["expire_time"]//1000 if r["expire_time"]>1e12 else r["expire_time"]}',
-                   'Content-Disposition':f'attachment; filename="wudi-airport.{ext}"'}
+                   'Content-Disposition':f'attachment; filename="subscription"; filename*=UTF-8\'\'{quote(BRAND)}'}
             self._send(200,body,ct,extra); return
         # ---------- 登录 ----------
         if path=='/api/login' and self.command=='POST':

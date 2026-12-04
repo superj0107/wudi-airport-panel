@@ -42,7 +42,7 @@ class TestFormats(unittest.TestCase):
     def test_clash_yaml(self):
         s,h,b=get('clash-verge/v2.0.0')
         self.assertEqual(s,200);self.assertIn('proxies:',b);self.assertIn('RJHK-HY2-BRUTAL-40',b)
-        self.assertIn('yaml',h.get('Content-Disposition',''))
+        self.assertIn('filename*=UTF-8',h.get('Content-Disposition',''))
 
     def test_singbox_json(self):
         s,h,b=get('sing-box/1.14.4')
@@ -50,7 +50,7 @@ class TestFormats(unittest.TestCase):
         self.assertIn('outbounds',d)
         self.assertTrue(any(o['type']=='hysteria2' for o in d['outbounds']))
         self.assertTrue(any(o['type']=='vless' for o in d['outbounds']))
-        self.assertIn('json',h.get('Content-Disposition',''))
+        self.assertIn('filename*=UTF-8',h.get('Content-Disposition',''))
 
     def test_base64(self):
         s,h,b=get('Shadowrocket/2.2.7')
