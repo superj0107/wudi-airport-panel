@@ -116,6 +116,7 @@ def gen_subscription(conpass, username):
       public-key: "{reality_pk}"
       short-id: "{reality_sid}"
 '''
+    reality_ref = f'"RJHK-REALITY-{reality_port}",' if reality_pk else ''
     return f'''# {BRAND} · RJHK 自有协议栈
 mixed-port: 7890
 mode: rule
@@ -133,7 +134,7 @@ proxy-groups:
     proxies: ["RJHK-HY2-BRUTAL-40","RJHK-HY2-BRUTAL-30","RJHK-HY2-BRUTAL-20"]
   - name: "🚀 节点选择"
     type: select
-    proxies: ["🚀 自动选择","RJHK-HY2-BBR","RJHK-HY2-BRUTAL-40","RJHK-REALITY-{reality_port}",DIRECT]
+    proxies: ["🚀 自动选择","RJHK-HY2-BBR","RJHK-HY2-BRUTAL-40",{reality_ref}DIRECT]
 rules:
   - DOMAIN-SUFFIX,cn,DIRECT
   - GEOIP,CN,DIRECT
@@ -236,21 +237,78 @@ class H(http.server.BaseHTTPRequestHandler):
         if path.startswith('/api/admin/'):
             if not tok or not tok.get('admin'): self._send(403,{'code':1,'message':'admin only'}); return
             c=db()
-            if path=='/api/admin/users' and self.command=='GET':
-                rows=[dict(x) for x in c.execute('select id,username,con_pass,quota,download,upload,device_no,expire_time,enabled,role,remark from users order by id')]
-                c.close(); self._send(200,{'code':0,'data':rows}); return
-            if path=='/api/admin/user' and self.command=='POST':
-                b=self._body(); import secrets
-                cp=b.get('con_pass') or secrets.token_urlsafe(12)
-                ph=hashlib.sha256(('rjhk:'+str(b.get('pass','Member123456'))).encode()).hexdigest()
-                exp=int(b.get('expire_time') or (time.time()+365*86400)*1000)
-                c.execute('insert into users(username,pass_hash,con_pass,quota,download,upload,device_no,expire_time,role,remark,created_at,updated_at) values(?,?,?,?,0,0,?,?,?,?,?,?)',
-                          (b['username'],ph,cp,int(b.get('quota',104857600000)),int(b.get('device_no',3)),exp,'member',b.get('remark',''),int(time.time()),int(time.time())))
-                c.commit(); c.close(); self._send(200,{'code':0,'conPass':cp}); return
-            if path.startswith('/api/admin/toggle/') and self.command=='POST':
-                uid=int(path.rsplit('/',1)[-1]); b=self._body()
-                c.execute('update users set enabled=?, updated_at=? where id=?',(int(b.get('enabled',1)),int(time.time()),uid)); c.commit(); c.close()
-                self._send(200,{'code':0}); return
+            try:
+                if path=='/api/admin/users' and self.command=='GET':
+                    rows=[dict(x) for x in c.execute('select id,username,con_pass,quota,download,upload,device_no,expire_time,enabled,role,remark from users order by id')]
+                    c.close(); self._send(200,{'code':0,'data':rows}); return
+                if path=='/api/admin/user' and self.command=='POST':
+                    b=self._body(); import secrets
+                    username=str(b.get('username','')).strip()
+                    if not (3<=len(username)<=32) or not re.match(r'^[\w.\-]+$', username):
+                        c.close(); self._send(200,{'code':1,'message':'用户名需 3-32 位字母数字._-'}); return
+                    if c.execute('select id from users where username=?',(username,)).fetchone():
+                        c.close(); self._send(200,{'code':1,'message':'用户名已存在'}); return
+                    cp=str(b.get('con_pass') or secrets.token_urlsafe(12)).strip()
+                    if c.execute('select id from users where con_pass=?',(cp,)).fetchone():
+                        c.close(); self._send(200,{'code':1,'message':'连接密码已存在'}); return
+                    ph=hashlib.sha256(('rjhk:'+str(b.get('pass','Member123456'))).encode()).hexdigest()
+                    try:
+                        quota=int(b.get('quota',104857600000)); dev=int(b.get('device_no',3))
+                        exp=int(b.get('expire_time') or (time.time()+365*86400)*1000)
+                        if quota < -1 or dev < 1 or dev > 100: raise ValueError()
+                    except Exception:
+                        c.close(); self._send(200,{'code':1,'message':'配额/设备数非法'}); return
+                    c.execute('insert into users(username,pass_hash,con_pass,quota,download,upload,device_no,expire_time,enabled,role,remark,created_at,updated_at) values(?,?,?,?,0,0,?,?,?,?,?,?,?)',
+                              (username,ph,cp,quota,dev,exp,1,'member',str(b.get('remark',''))[:200],int(time.time()),int(time.time())))
+                    c.commit(); c.close(); self._send(200,{'code':0,'conPass':cp}); return
+                if path.startswith('/api/admin/user/') and self.command=='POST':
+                    # 编辑账号：/api/admin/user/<id>
+                    uid=int(path.rsplit('/',1)[-1]); b=self._body()
+                    if not c.execute('select id from users where id=?',(uid,)).fetchone():
+                        c.close(); self._send(404,{'code':1,'message':'用户不存在'}); return
+                    fields=[]; vals=[]
+                    if 'quota' in b:
+                        try: q=int(b['quota'])
+                        except Exception: c.close(); self._send(200,{'code':1,'message':'配额非法'}); return
+                        if q < -1: c.close(); self._send(200,{'code':1,'message':'配额非法'}); return
+                        fields.append('quota=?'); vals.append(q)
+                    if 'device_no' in b:
+                        try: d=int(b['device_no'])
+                        except Exception: c.close(); self._send(200,{'code':1,'message':'设备数非法'}); return
+                        if d<1 or d>100: c.close(); self._send(200,{'code':1,'message':'设备数非法'}); return
+                        fields.append('device_no=?'); vals.append(d)
+                    if 'expire_time' in b:
+                        try: fields.append('expire_time=?'); vals.append(int(b['expire_time']))
+                        except Exception: c.close(); self._send(200,{'code':1,'message':'到期时间非法'}); return
+                    if 'enabled' in b: fields.append('enabled=?'); vals.append(1 if b['enabled'] else 0)
+                    if 'remark' in b: fields.append('remark=?'); vals.append(str(b['remark'])[:200])
+                    if 'role' in b and b['role'] in ('admin','member'): fields.append('role=?'); vals.append(b['role'])
+                    if 'pass' in b and str(b['pass']):
+                        fields.append('pass_hash=?'); vals.append(hashlib.sha256(('rjhk:'+str(b['pass'])).encode()).hexdigest())
+                    if fields:
+                        fields.append('updated_at=?'); vals.append(int(time.time())); vals.append(uid)
+                        c.execute('update users set '+','.join(fields)+' where id=?', vals)
+                        c.commit()
+                    c.close(); self._send(200,{'code':0}); return
+                if path.startswith('/api/admin/toggle/') and self.command=='POST':
+                    uid=int(path.rsplit('/',1)[-1]); b=self._body()
+                    if uid==tok['id']: c.close(); self._send(200,{'code':1,'message':'不能停用自己'}); return
+                    c.execute('update users set enabled=?, updated_at=? where id=?',(1 if b.get('enabled') else 0,int(time.time()),uid)); c.commit(); c.close()
+                    self._send(200,{'code':0}); return
+                if path.startswith('/api/admin/delete/') and self.command=='POST':
+                    uid=int(path.rsplit('/',1)[-1])
+                    if uid==tok['id']: c.close(); self._send(200,{'code':1,'message':'不能删除自己'}); return
+                    r=c.execute('select username,role from users where id=?',(uid,)).fetchone()
+                    if not r: c.close(); self._send(404,{'code':1,'message':'用户不存在'}); return
+                    if r['role']=='admin': c.close(); self._send(200,{'code':1,'message':'不能删除管理员'}); return
+                    c.execute('delete from users where id=?',(uid,)); c.commit(); c.close()
+                    self._send(200,{'code':0}); return
+                if path.startswith('/api/admin/reset-traffic/') and self.command=='POST':
+                    uid=int(path.rsplit('/',1)[-1])
+                    c.execute('update users set download=0, upload=0, updated_at=? where id=?',(int(time.time()),uid)); c.commit(); c.close()
+                    self._send(200,{'code':0}); return
+            except (ValueError, IndexError):
+                c.close(); self._send(200,{'code':1,'message':'请求参数错误'}); return
             c.close()
         # ---------- 静态 UI ----------
         if path in ('/','/index.html') or not path.startswith('/api/'):

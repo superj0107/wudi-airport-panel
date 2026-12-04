@@ -67,6 +67,11 @@ th{color:var(--sub);font-weight:500;font-size:12px}
 .toast.show{opacity:1;transform:translateX(-50%)}
 .clients{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
 .client{display:flex;align-items:center;gap:10px;padding:14px;border:1px solid var(--line);border-radius:12px;font-size:14px}
+.form-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+@media(max-width:600px){.form-grid{grid-template-columns:1fr}}
+#v-admin .field label{color:var(--sub)}
+#v-admin .field input{background:#f7f8fa;border-color:var(--line);color:var(--ink)}
+#v-admin .field input:focus{border-color:var(--gold);background:#fff}
 .client b{display:block}.client span{font-size:11px;color:var(--sub)}
 .ci{width:34px;height:34px;border-radius:9px;background:var(--ink);color:#fff;display:grid;place-items:center;font-size:16px}
 </style>
@@ -170,8 +175,20 @@ th{color:var(--sub);font-weight:500;font-size:12px}
     </section>
 
     <section class="section" id="v-admin">
-      <div class="card"><h3>成员管理 <small>仅管理员</small></h3>
-        <table><thead><tr><th>ID</th><th>用户名</th><th>流量</th><th>设备</th><th>状态</th><th>操作</th></tr></thead><tbody id="adminRows"></tbody></table>
+      <div class="card" style="margin-bottom:18px"><h3>新建成员 <small>创建后复制订阅发给成员</small></h3>
+        <div class="form-grid">
+          <div class="field"><label>用户名（3-32 位）</label><input id="nu" placeholder="如 friend01"/></div>
+          <div class="field"><label>备注</label><input id="nr" placeholder="家人 / 朋友"/></div>
+          <div class="field"><label>流量配额（GB，-1 不限）</label><input id="nq" type="number" value="100"/></div>
+          <div class="field"><label>设备数上限</label><input id="nd" type="number" value="3"/></div>
+          <div class="field"><label>有效期至（留空=1年）</label><input id="ne" type="date"/></div>
+          <div class="field"><label>登录密码（成员一般不用）</label><input id="np" type="password" value="Member123456"/></div>
+        </div>
+        <button class="mini gold" style="margin-top:14px;width:100%" onclick="addMember()">➕ 创建成员</button>
+        <div class="err" id="adminErr" style="color:var(--bad);font-size:13px;margin-top:8px"></div>
+      </div>
+      <div class="card"><h3>成员列表 <small>共 <span id="memberCount">0</span> 人</small></h3>
+        <div style="overflow-x:auto"><table><thead><tr><th>ID</th><th>用户名</th><th>流量用量</th><th>配额</th><th>设备</th><th>状态</th><th>操作</th></tr></thead><tbody id="adminRows"></tbody></table></div>
       </div>
     </section>
   </main>
@@ -226,11 +243,56 @@ async function loadAll(){
 }
 async function loadAdmin(){
   const j=await api('/api/admin/users');if(j.code!==0)return;
-  $('adminRows').innerHTML=j.data.map(u=>`<tr><td>${u.id}</td><td>${u.username}${u.role==='admin'?' <span class="tag">管理</span>':''}</td><td>${fmt(u.download+u.upload)}</td><td>${u.device_no}</td><td><span class="tag ${u.enabled?'ok':'bad'}">${u.enabled?'启用':'停用'}</span></td><td><button class="mini" onclick="toggle(${u.id},${u.enabled?0:1})">${u.enabled?'停用':'启用'}</button></td></tr>`).join('');
+  $('memberCount').textContent=j.data.length;
+  $('adminRows').innerHTML=j.data.map(u=>{
+    const used=u.download+u.upload;
+    const q=u.quota<0?'不限':fmt(u.quota);
+    const exp=(u.expire_time&&u.expire_time<253402300000000)?new Date(u.expire_time>1e12?u.expire_time:u.expire_time*1000).toLocaleDateString('zh-CN'):'永久';
+    return `<tr>
+      <td>${u.id}</td>
+      <td><b>${esc(u.username)}</b>${u.role==='admin'?' <span class="tag">管理</span>':''}<br><span style="font-size:11px;color:var(--sub)">${esc(u.remark||'')} · ${exp}</span></td>
+      <td>${fmt(used)}</td><td>${q}</td><td>${u.device_no}</td>
+      <td><span class="tag ${u.enabled?'ok':'bad'}">${u.enabled?'启用':'停用'}</span></td>
+      <td style="white-space:nowrap">
+        <button class="mini" onclick="toggle(${u.id},${u.enabled?0:1})">${u.enabled?'停用':'启用'}</button>
+        <button class="mini" onclick="editMember(${u.id})">编辑</button>
+        <button class="mini" onclick="resetTraffic(${u.id})">重置流量</button>
+        ${u.role!=='admin'?`<button class="mini" style="color:var(--bad)" onclick="delMember(${u.id},'${esc(u.username)}')">删除</button>`:''}
+      </td></tr>`;
+  }).join('');
 }
-async function toggle(id,en){await api('/api/admin/toggle/'+id,{method:'POST',body:{enabled:en}});loadAdmin()}
+function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function toggle(id,en){const j=await api('/api/admin/toggle/'+id,{method:'POST',body:{enabled:!!en}});if(j.code)toast(j.message);loadAdmin()}
+async function resetTraffic(id){if(!confirm('确认重置该成员流量计数？'))return;const j=await api('/api/admin/reset-traffic/'+id,{method:'POST',body:{}});toast(j.code?'失败':'已重置');loadAdmin()}
+async function delMember(id,name){if(!confirm('确认删除 '+name+'？其订阅立即失效。'))return;const j=await api('/api/admin/delete/'+id,{method:'POST',body:{}});toast(j.code?j.message:'已删除');loadAdmin()}
+async function addMember(){
+  const err=$('adminErr');err.textContent='';
+  const u=$('nu').value.trim(), q=Number($('nq').value), d=Number($('nd').value)||3;
+  if(!/^[\w.\-]{3,32}$/.test(u)){err.textContent='用户名需 3-32 位字母数字._-';return}
+  if(!isFinite(q)||q< -1){err.textContent='配额非法';return}
+  const e=$('ne').value;const exp=e?new Date(e+'T23:59:59').getTime():Date.now()+365*86400000;
+  const j=await api('/api/admin/user',{method:'POST',body:{username:u,quota:q*1073741824,device_no:d,expire_time:exp,pass:$('np').value||'Member123456',remark:$('nr').value.trim()}});
+  if(j.code){err.textContent=j.message;return}
+  toast('已创建。订阅：'+location.origin+'/sub/'+j.conPass);
+  $('nu').value='';$('nr').value='';loadAdmin();
+}
+async function editMember(id){
+  const rows=await api('/api/admin/users');const u=rows.data.find(x=>x.id===id);if(!u)return;
+  const q=prompt('流量配额（GB，-1 不限）：', u.quota<0?-1:(u.quota/1073741824).toFixed(0));if(q===null)return;
+  const d=prompt('设备数上限：',u.device_no);if(d===null)return;
+  const r=prompt('备注：',u.remark||'');if(r===null)return;
+  const j=await api('/api/admin/user/'+id,{method:'POST',body:{quota:Math.round(Number(q)*1073741824),device_no:Number(d),remark:r}});
+  if(j.code){toast(j.message);return}
+  toast('已保存');loadAdmin();
+}
 function cp(id){navigator.clipboard.writeText($(id).textContent).then(()=>toast('已复制')).catch(()=>toast('复制失败'))}
-if(TOKEN){$('login').style.display='none';$('app').style.display='block';loadAll()}
+(async function boot(){
+  if(!TOKEN) return;
+  $('login').style.display='none';$('app').style.display='block';
+  const b=await api('/api/me');
+  if(b.code===0){IS_ADMIN=b.data.role==='admin';if(IS_ADMIN)$('navAdmin').style.display='flex';loadAll()}
+  else logout();
+})();
 </script>
 </body>
 </html>
