@@ -189,7 +189,7 @@ a.client:hover{border-color:var(--gold);background:#fffdf7}
           <button class="mini" onclick="location.hash='clients';tab('clients')">查看导入教程</button>
         </div>
       </div>
-      <div class="card"><h3>订阅说明</h3>
+      <div class="card" id="subNoteCard"><h3>订阅说明</h3>
         <div class="row"><span class="l">协议栈</span><span class="r">Hysteria2/QUIC + VLESS Reality</span></div>
         <div class="row"><span class="l">自动测速</span><span class="r">120s，自动选最快档位</span></div>
         <div class="row"><span class="l">端口跳跃</span><span class="r">UDP 20000-20500（501 端口）</span></div>
@@ -371,6 +371,7 @@ async function loadAll(){
   }else{
     $('sysCard').style.display='none';
     $('dashGrid').style.gridTemplateColumns='1fr';
+    $('subNoteCard').style.display='none';
   }
   const sub=await api('/api/sub');if(sub.code===0)$('subUrl').textContent=sub.data.url;
   const nodes=await api('/api/nodes');
