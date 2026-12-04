@@ -72,6 +72,28 @@ th{color:var(--sub);font-weight:500;font-size:12px}
 #v-admin .field label{color:var(--sub)}
 #v-admin .field input{background:#f7f8fa;border-color:var(--line);color:var(--ink)}
 #v-admin .field input:focus{border-color:var(--gold);background:#fff}
+.date-btn{width:100%;padding:12px 13px;background:#f7f8fa;border:1px solid var(--line);border-radius:10px;color:var(--ink);font-size:14px;text-align:left;cursor:pointer}
+.date-btn:hover{border-color:var(--gold)}
+/* 日期弹窗 */
+.modal{position:fixed;inset:0;background:#0008;display:none;align-items:center;justify-content:center;z-index:100}
+.modal.on{display:flex}
+.modal-card{background:#fff;border-radius:18px;padding:24px;width:min(420px,92vw);box-shadow:0 20px 60px #0004}
+.modal-card h3{font-size:17px;margin-bottom:18px}
+.quick-dates{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:18px}
+.quick-dates button{padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;font-size:14px}
+.quick-dates button:hover,.quick-dates button.on{border-color:var(--gold);background:#fff9e8;color:#a67c00}
+.cal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.cal-head button{border:0;background:var(--panel);width:32px;height:32px;border-radius:8px;cursor:pointer}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.cal-grid .dow{font-size:11px;color:var(--sub);padding:6px 0}
+.cal-grid button{border:0;background:transparent;padding:8px 0;border-radius:8px;cursor:pointer;font-size:13px}
+.cal-grid button:hover{background:#f5c45122}
+.cal-grid button.sel{background:var(--gold);color:#1a1405;font-weight:700}
+.cal-grid button.empty{visibility:hidden}
+.modal-foot{display:flex;gap:10px;margin-top:18px}
+.modal-foot button{flex:1;padding:11px;border:0;border-radius:10px;cursor:pointer;font-size:14px}
+.modal-foot .cancel{background:#f0f1f4;color:var(--ink)}
+.modal-foot .ok{background:linear-gradient(135deg,var(--gold),var(--gold2));color:#1a1405;font-weight:700}
 .client b{display:block}.client span{font-size:11px;color:var(--sub)}
 .ci{width:34px;height:34px;border-radius:9px;background:var(--ink);color:#fff;display:grid;place-items:center;font-size:16px}
 </style>
@@ -181,7 +203,7 @@ th{color:var(--sub);font-weight:500;font-size:12px}
           <div class="field"><label>备注</label><input id="nr" placeholder="家人 / 朋友"/></div>
           <div class="field"><label>流量配额（GB，-1 不限）</label><input id="nq" type="number" value="100"/></div>
           <div class="field"><label>设备数上限</label><input id="nd" type="number" value="3"/></div>
-          <div class="field"><label>有效期至（留空=1年）</label><input id="ne" type="date"/></div>
+          <div class="field"><label>有效期</label><button type="button" id="neBtn" class="date-btn" onclick="openDatePicker()">1 年（默认）</button><input id="ne" type="hidden"/></div>
           <div class="field"><label>登录密码（成员一般不用）</label><input id="np" type="password" value="Member123456"/></div>
         </div>
         <button class="mini gold" style="margin-top:14px;width:100%" onclick="addMember()">➕ 创建成员</button>
@@ -193,6 +215,20 @@ th{color:var(--sub);font-weight:500;font-size:12px}
     </section>
   </main>
 </div>
+<div class="modal" id="dateModal">
+  <div class="modal-card">
+    <h3>选择有效期</h3>
+    <div class="quick-dates">
+      <button type="button" data-v="perm">永久</button>
+      <button type="button" data-v="30">1 个月</button>
+      <button type="button" data-v="90">3 个月</button>
+      <button type="button" data-v="365">1 年</button>
+    </div>
+    <div class="cal-head"><button type="button" onclick="calMove(-1)">‹</button><b id="calTitle"></b><button type="button" onclick="calMove(1)">›</button></div>
+    <div class="cal-grid" id="calGrid"></div>
+    <div class="modal-foot"><button class="cancel" onclick="closeDatePicker()">取消</button><button class="ok" onclick="confirmDate()">确定</button></div>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -200,6 +236,39 @@ const $=id=>document.getElementById(id);
 let TOKEN=localStorage.getItem('rjhk_token')||'', ME=null, IS_ADMIN=false;
 function fmt(b){b=Number(b)||0;if(b<1024)return b+' B';if(b<1048576)return (b/1024).toFixed(1)+' KB';if(b<1073741824)return (b/1048576).toFixed(1)+' MB';return (b/1073741824).toFixed(2)+' GB'}
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2200)}
+/* ---- 有效期弹窗 ---- */
+let DP={value:365,label:'1 年',temp:365,year:0,month:0};
+function openDatePicker(){
+  const now=new Date();DP.year=now.getFullYear();DP.month=now.getMonth();
+  DP.temp=DP.value;renderCal();
+  document.querySelectorAll('.quick-dates button').forEach(b=>b.classList.toggle('on',String(b.dataset.v)===String(DP.temp)));
+  $('dateModal').classList.add('on');
+}
+function closeDatePicker(){$('dateModal').classList.remove('on')}
+function pickQuick(v,label){DP.temp=(v==='perm')?'perm':Number(v);DP.label=label;document.querySelectorAll('.quick-dates button').forEach(b=>b.classList.toggle('on',String(b.dataset.v)===String(v)));renderCal()}
+document.querySelectorAll('.quick-dates button').forEach(b=>b.onclick=()=>{
+  const v=b.dataset.v, lbl=b.textContent.trim();pickQuick(v,lbl);
+});
+function fmtDaysLabel(days){if(days==='perm')return '永久';if(days===30)return '1 个月';if(days===90)return '3 个月';if(days===365)return '1 年';return days+' 天'}
+function calMove(n){DP.month+=n;if(DP.month<0){DP.month=11;DP.year--}if(DP.month>11){DP.month=0;DP.year++}renderCal()}
+function renderCal(){
+  $('calTitle').textContent=DP.year+' 年 '+(DP.month+1)+' 月';
+  const first=new Date(DP.year,DP.month,1).getDay();
+  const days=new Date(DP.year,DP.month+1,0).getDate();
+  let h='';['日','一','二','三','四','五','六'].forEach(d=>h+=`<div class="dow">${d}</div>`);
+  for(let i=0;i<first;i++)h+='<button class="empty"></button>';
+  for(let d=1;d<=days;d++)h+=`<button type="button" onclick="pickDay(${d})">${d}</button>`;
+  $('calGrid').innerHTML=h;
+}
+function pickDay(d){const dt=new Date(DP.year,DP.month,d);DP.temp=dt;DP.label=dt.toLocaleDateString('zh-CN');document.querySelectorAll('.quick-dates button').forEach(b=>b.classList.remove('on'));$$selDay(d)}
+function $$selDay(d){[...$('calGrid').querySelectorAll('button')].forEach(b=>{if(b.textContent==String(d))b.classList.add('sel')})}
+function confirmDate(){
+  DP.value=DP.temp instanceof Date?DP.temp.getTime():DP.temp;
+  DP.label=DP.temp instanceof Date?DP.temp.toLocaleDateString('zh-CN'):fmtDaysLabel(DP.temp);
+  $('ne').value=DP.value;
+  $('neBtn').textContent=DP.label;
+  closeDatePicker();
+}
 async function api(p,opt={}){opt.headers=opt.headers||{};if(TOKEN)opt.headers.Authorization='Bearer '+TOKEN;if(opt.body&&typeof opt.body!=='string'){opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(opt.body)}const r=await fetch(p,opt);return r.json().catch(()=>({code:-1}))}
 async function login(){
   $('lbtn').disabled=true;$('lerr').textContent='';
@@ -247,7 +316,8 @@ async function loadAdmin(){
   $('adminRows').innerHTML=j.data.map(u=>{
     const used=u.download+u.upload;
     const q=u.quota<0?'不限':fmt(u.quota);
-    const exp=(u.expire_time&&u.expire_time<253402300000000)?new Date(u.expire_time>1e12?u.expire_time:u.expire_time*1000).toLocaleDateString('zh-CN'):'永久';
+    const forever=!u.expire_time||u.expire_time>=253402300000000;
+    const exp=forever?'永久':new Date(u.expire_time>1e12?u.expire_time:u.expire_time*1000).toLocaleDateString('zh-CN');
     return `<tr>
       <td>${u.id}</td>
       <td><b>${esc(u.username)}</b>${u.role==='admin'?' <span class="tag">管理</span>':''}<br><span style="font-size:11px;color:var(--sub)">${esc(u.remark||'')} · ${exp}</span></td>
@@ -270,11 +340,17 @@ async function addMember(){
   const u=$('nu').value.trim(), q=Number($('nq').value), d=Number($('nd').value)||3;
   if(!/^[\w.\-]{3,32}$/.test(u)){err.textContent='用户名需 3-32 位字母数字._-';return}
   if(!isFinite(q)||q< -1){err.textContent='配额非法';return}
-  const e=$('ne').value;const exp=e?new Date(e+'T23:59:59').getTime():Date.now()+365*86400000;
+  const v=$('ne').value||'365';
+  let exp;
+  if(v==='perm') exp=253402300799000;                    // 永久哨兵
+  else if(/^\d+$/.test(v) && Number(v)<100000) exp=Date.now()+Number(v)*86400000;  // 天数
+  else exp=Number(v)+86399999;                            // 具体日期（当天 23:59:59）
   const j=await api('/api/admin/user',{method:'POST',body:{username:u,quota:q*1073741824,device_no:d,expire_time:exp,pass:$('np').value||'Member123456',remark:$('nr').value.trim()}});
   if(j.code){err.textContent=j.message;return}
   toast('已创建。订阅：'+location.origin+'/sub/'+j.conPass);
-  $('nu').value='';$('nr').value='';loadAdmin();
+  $('nu').value='';$('nr').value='';
+  DP.value=365;DP.temp=365;DP.label='1 年';$('ne').value='365';$('neBtn').textContent='1 年（默认）';
+  loadAdmin();
 }
 async function editMember(id){
   const rows=await api('/api/admin/users');const u=rows.data.find(x=>x.id===id);if(!u)return;
@@ -286,6 +362,7 @@ async function editMember(id){
   toast('已保存');loadAdmin();
 }
 function cp(id){navigator.clipboard.writeText($(id).textContent).then(()=>toast('已复制')).catch(()=>toast('复制失败'))}
+$('ne').value='365';
 (async function boot(){
   if(!TOKEN) return;
   $('login').style.display='none';$('app').style.display='block';
