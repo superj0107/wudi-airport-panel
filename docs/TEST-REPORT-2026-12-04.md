@@ -80,7 +80,7 @@ GET  /api/admin/users           -> code=0
 GET  /random/path               -> 404 (对抗修复生效)
 ```
 
-服务状态：`rjhk-auth / rjhk-gateway / rjhk-hysteria / xray` 全 active，`h-ui` masked。
+服务状态：`rjhk-auth / rjhk-gateway / rjhk-hysteria / xray` 全 active，旧面板单元已 masked。
 
 ## 审查说明
 
