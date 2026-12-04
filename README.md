@@ -48,7 +48,7 @@ Python 标准库实现，无第三方运行时依赖，适合部署在小内存 
 | `deploy/install.sh` | systemd 部署脚本 |
 | `docs/ARCHITECTURE.md` | 架构与数据流 |
 | `docs/SECURITY.md` | 安全注意事项 |
-| `docs/rjhk/` | RJHK 协议栈方案、对标 KPI、速度调优报告 |
+| `docs/rjhk/` | RJHK 协议栈方案、性能指标、速度调优报告 |
 
 ## 快速开始
 
