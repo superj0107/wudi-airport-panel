@@ -44,6 +44,77 @@ def verify_token(header):
     except Exception: return None
 
 # ---------- 订阅生成（RJHK 多协议）----------
+def build_nodes(conpass):
+    """单一真源：返回所有节点的参数化描述，四种订阅格式共用。"""
+    hop = setting('PORT_HOP', '20000-20500')
+    nodes = []
+    for name, up, down in [('RJHK-HY2-BBR', None, None),
+                           ('RJHK-HY2-BRUTAL-20', 20, 30),
+                           ('RJHK-HY2-BRUTAL-30', 30, 45),
+                           ('RJHK-HY2-BRUTAL-40', 40, 60)]:
+        nodes.append(dict(kind='hy2', name=name, server=DOMAIN, port=443,
+                          ports=hop, password=conpass, up=up, down=down,
+                          sni=DOMAIN))
+    rp = setting('REALITY_PORT', '9443')
+    pk = setting('REALITY_PUBLIC_KEY', '')
+    if pk:
+        nodes.append(dict(kind='vless', name=f'RJHK-REALITY-{rp}', server=DOMAIN,
+                          port=int(rp), uuid=setting('REALITY_UUID',''),
+                          flow='xtls-rprx-vision', sni='addons.mozilla.org',
+                          public_key=pk, short_id=setting('REALITY_SHORT_ID','')))
+    return nodes
+
+def gen_singbox(conpass):
+    """sing-box 原生 JSON 订阅。"""
+    out=[]
+    for n in build_nodes(conpass):
+        if n['kind']=='hy2':
+            o={'type':'hysteria2','tag':n['name'],'server':n['server'],'server_port':n['port'],
+               'password':n['password'],'tls':{'enabled':True,'server_name':n['sni']}}
+            if n['up']: o['up_mbps']=n['up']; o['down_mbps']=n['down']
+        else:
+            o={'type':'vless','tag':n['name'],'server':n['server'],'server_port':n['port'],
+               'uuid':n['uuid'],'flow':n['flow'],
+               'tls':{'enabled':True,'server_name':n['sni'],
+                      'utls':{'enabled':True,'fingerprint':'chrome'},
+                      'reality':{'enabled':True,'public_key':n['public_key'],'short_id':n['short_id']}}}
+        out.append(o)
+    return json.dumps({'outbounds':out,'route':{'final':out[0]['tag']}},ensure_ascii=False,indent=2)
+
+def gen_base64(conpass):
+    """通用分享链接（Shadowrocket / v2rayNG / Hiddify）：hysteria2:// 与 vless://，base64。"""
+    import base64
+    lines=[]
+    for n in build_nodes(conpass):
+        if n['kind']=='hy2':
+            q=f"upmbps={n['up']}&downmbps={n['down']}&sni={n['sni']}" if n['up'] else f"sni={n['sni']}"
+            lines.append(f"hysteria2://{quote(conpass)}@{n['server']}:{n['port']}/?{q}#{quote(n['name'])}")
+        else:
+            q=(f"security=reality&encryption=none&pbk={n['public_key']}&sid={n['short_id']}"
+               f"&sni={n['sni']}&flow={n['flow']}&type=tcp")
+            lines.append(f"vless://{n['uuid']}@{n['server']}:{n['port']}?{q}#{quote(n['name'])}")
+    return base64.b64encode('\n'.join(lines).encode()).decode()
+
+def gen_v2ray(conpass):
+    """v2ray JSON（含 HY2 用 v2rayN 扩展 outbounds）。"""
+    out=[]
+    for n in build_nodes(conpass):
+        if n['kind']=='hy2':
+            o={'tag':n['name'],'protocol':'hysteria2','settings':{'address':n['server'],'port':n['port'],'password':n['password']}}
+        else:
+            o={'tag':n['name'],'protocol':'vless','settings':{'address':n['server'],'port':n['port'],'id':n['uuid'],'flow':n['flow']}}
+        out.append(o)
+    return json.dumps({'outbounds':out},ensure_ascii=False,indent=2)
+
+def detect_format(ua):
+    """按 User-Agent 选订阅格式；默认 Clash YAML。"""
+    u=(ua or '').lower()
+    if 'sing-box' in u or 'singbox' in u: return 'singbox'
+    if 'shadowrocket' in u: return 'base64'
+    if 'v2rayng' in u or 'v2rayn' in u: return 'v2ray'
+    if 'stash' in u or 'clash' in u or 'mihomo' in u: return 'clash'
+    return 'clash'
+
 def gen_subscription(conpass, username):
     """从自有配置生成 RJHK 订阅：HY2 多档 + Reality 兜底。"""
     # 从 hysteria 证书/配置读取真实参数（过渡期读文件，后续写入 settings）
@@ -189,11 +260,18 @@ class H(http.server.BaseHTTPRequestHandler):
             cp=unquote(path[5:].lstrip('/'))
             c=db(); r=c.execute('select * from users where con_pass=?',(cp,)).fetchone(); c.close()
             if not r: self._send(404,'not found','text/plain'); return
-            yml=gen_subscription(r['con_pass'],r['username'])
-            used=r['download']+r['upload']
+            fmt=detect_format(self.headers.get('User-Agent',''))
+            if fmt=='singbox':
+                body,ct,ext=gen_singbox(r['con_pass']),'application/json','json'
+            elif fmt=='base64':
+                body,ct,ext=gen_base64(r['con_pass']),'text/plain; charset=utf-8','txt'
+            elif fmt=='v2ray':
+                body,ct,ext=gen_v2ray(r['con_pass']),'application/json','json'
+            else:
+                body,ct,ext=gen_subscription(r['con_pass'],r['username']),'text/yaml; charset=utf-8','yaml'
             extra={'Subscription-Userinfo':f'upload={r["upload"]}; download={r["download"]}; total={r["quota"]}; expire={r["expire_time"]//1000 if r["expire_time"]>1e12 else r["expire_time"]}',
-                   'Content-Disposition':f'attachment; filename="wudi-airport.yaml"; filename*=UTF-8\'\'{quote(f"{BRAND}.yaml")}'}
-            self._send(200,yml,'text/yaml; charset=utf-8',extra); return
+                   'Content-Disposition':f'attachment; filename="wudi-airport.{ext}"'}
+            self._send(200,body,ct,extra); return
         # ---------- 登录 ----------
         if path=='/api/login' and self.command=='POST':
             b=self._body(); c=db()
