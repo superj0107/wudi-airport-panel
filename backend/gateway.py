@@ -1,245 +1,281 @@
 #!/usr/bin/env python3
-"""机场管理面板 · 前端 + API 网关（含 JWT 鉴权的 conPass 端点）"""
-import http.server, urllib.request, urllib.error, ssl, os, sqlite3, json, time, re, subprocess
-from urllib.parse import urlsplit, parse_qs
+# -*- coding: utf-8 -*-
+"""RJHK 机场系统 · 自有网关（零第三方依赖，零外部代理）
+所有数据来自自有 airport.db；账号、认证、订阅、流量全部自给自足。
+"""
+import http.server, sqlite3, json, os, time, re, base64, hmac, hashlib, subprocess
+from urllib.parse import urlsplit, parse_qs, unquote
 
-BACKEND = "http://127.0.0.1:8081"
-PANEL_TOKEN = os.environ.get("PANEL_TOKEN", "")
-TLS_PORT = int(os.environ.get("TLS_PORT", "0"))
-CRT = os.environ.get("CRT_PATH", "")
-KEY = os.environ.get("KEY_PATH", "")
-INDEX = os.environ.get("INDEX_PATH", "/opt/airport-panel/frontend/index.html")
-DB = os.environ.get("PANEL_DB", "")
-BUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+DB = os.environ.get('RJHK_DB', '/opt/rjhk/airport.db')
+PORT = int(os.environ.get('HTTP_PORT', '8083'))
+TLS_PORT = int(os.environ.get('TLS_PORT', '0'))
+CRT = os.environ.get('CRT_PATH', '')
+KEY = os.environ.get('KEY_PATH', '')
+INDEX = os.environ.get('INDEX_PATH', '/opt/rjhk/index.html')
+DOMAIN = os.environ.get('PUBLIC_DOMAIN', 'hk.shime.cloud')
+BRAND = os.environ.get('BRAND_NAME', '无敌大王机场')
 
-# ---- JWT 校验：用后端同一个 JWT secret（从 DB 读），自己验 token ----
-def get_jwt_secret():
-    c = sqlite3.connect(DB)
-    r = c.execute("select value from config where key='JWT_SECRET'").fetchone()
-    c.close()
-    return r[0] if r else ""
+def db():
+    c = sqlite3.connect(DB); c.row_factory = sqlite3.Row; return c
 
+def setting(key, default=''):
+    c = db(); r = c.execute('select value from settings where key=?', (key,)).fetchone(); c.close()
+    return r['value'] if r else default
+
+# ---------- JWT（自有 secret）----------
+def b64e(b): return base64.urlsafe_b64encode(b).rstrip(b'=').decode()
+def b64d(s): return base64.urlsafe_b64decode(s + '=' * (-len(s) % 4))
+def make_token(user):
+    h = b64e(b'{"alg":"HS256","typ":"JWT"}')
+    p = b64e(json.dumps({'id': user['id'], 'u': user['username'],
+                         'admin': user['role'] == 'admin',
+                         'exp': int(time.time()) + 86400}).encode())
+    sig = b64e(hmac.new(setting('JWT_SECRET').encode(), (h + '.' + p).encode(), hashlib.sha256).digest())
+    return h + '.' + p + '.' + sig
 def verify_token(header):
-    """返回 (account_id, username, is_admin) 或 None。用 HMAC-SHA256 校验后端 JWT。"""
-    if not header or not header.startswith("Bearer "):
-        return None
-    tok = header[7:]
-    secret = get_jwt_secret()
-    if not secret:
-        return None
+    if not header or not header.startswith('Bearer '): return None
     try:
-        import base64, hmac, hashlib
-        h, p, s = tok.split(".")
-        def dec(x):
-            return base64.urlsafe_b64decode(x + "=" * (-len(x) % 4))
-        payload = json.loads(dec(p))
-        sig = hmac.new(secret.encode(), (h + "." + p).encode(), hashlib.sha256).digest()
-        if not hmac.compare_digest(sig, dec(s)):
-            return None
-        if payload.get("exp", 0) < time.time():
-            return None
-        acc = payload.get("account", {})
-        return (acc.get("id"), acc.get("username"), "admin" in (acc.get("roles") or []))
-    except Exception:
-        return None
+        h, p, s = header[7:].split('.')
+        sig = b64e(hmac.new(setting('JWT_SECRET').encode(), (h + '.' + p).encode(), hashlib.sha256).digest())
+        if not hmac.compare_digest(sig, s): return None
+        d = json.loads(b64d(p))
+        if d.get('exp', 0) < time.time(): return None
+        return d
+    except Exception: return None
 
-def conpass_for(account_id, viewer_admin, viewer_id):
-    """只有管理员可查；非管理员只能查自己。"""
-    if not viewer_admin and account_id != viewer_id:
-        return {"code": 50003, "message": "forbidden"}
-    c = sqlite3.connect(DB)
-    if account_id:
-        r = c.execute("select id,username,con_pass from account where id=?", (account_id,)).fetchone()
-    else:
-        r = c.execute("select id,username,con_pass from account where id=?", (viewer_id,)).fetchone()
-    c.close()
-    if not r:
-        return {"code": 50001, "message": "no such account"}
-    return {"code": 20000, "data": {"id": r[0], "username": r[1], "conPass": r[2]}}
+# ---------- 订阅生成（RJHK 多协议）----------
+def gen_subscription(conpass, username):
+    """从自有配置生成 RJHK 订阅：HY2 多档 + Reality 兜底。"""
+    # 从 hysteria 证书/配置读取真实参数（过渡期读文件，后续写入 settings）
+    port_hop = setting('PORT_HOP', '20000-20500')
+    up, down = setting('HY2_UP', '30'), setting('HY2_DOWN', '45')
+    reality_port = setting('REALITY_PORT', '9443')
+    reality_pk = setting('REALITY_PUBLIC_KEY', '')
+    reality_sid = setting('REALITY_SHORT_ID', '')
+    reality_uuid = setting('REALITY_UUID', '')
+    nodes = f'''  - name: "RJHK-HY2-BBR"
+    type: hysteria2
+    server: {DOMAIN}
+    port: 443
+    ports: {port_hop}
+    mport: {port_hop}
+    password: "{conpass}"
+    sni: {DOMAIN}
+    skip-cert-verify: false
 
-ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+  - name: "RJHK-HY2-BRUTAL-20"
+    type: hysteria2
+    server: {DOMAIN}
+    port: 443
+    ports: {port_hop}
+    mport: {port_hop}
+    password: "{conpass}"
+    up: "20 Mbps"
+    down: "30 Mbps"
+    sni: {DOMAIN}
+    skip-cert-verify: false
 
-def read_logs(source, lines):
-    """读取日志，仅管理员可用。返回清洗后的文本行。"""
-    lines = max(1, min(int(lines or 100), 500))
-    out = []
-    if source == "node":
-        path = os.environ.get("NODE_LOG", "/var/log/hysteria2.log")
-        if os.path.exists(path):
-            with open(path, "rb") as f:
-                f.seek(0, 2)
-                size = f.tell()
-                f.seek(max(0, size - 200000))
-                raw = f.read().decode("utf-8", "replace")
-            for line in raw.splitlines()[-lines:]:
-                try:
-                    d = json.loads(line)
-                    msg = d.get("msg", "")
-                except Exception:
-                    msg = line
-                msg = ANSI_RE.sub("", msg)
-                out.append(msg)
-    elif source == "panel":
-        try:
-            r = subprocess.run(
-                ["journalctl", "-u", os.environ.get("PANEL_SERVICE", "panel"), "-n", str(lines), "--no-pager", "-o", "cat"],
-                capture_output=True, text=True, timeout=8,
-            )
-            out = [ANSI_RE.sub("", x) for x in r.stdout.splitlines()]
-        except Exception as e:
-            out = ["journalctl error: %s" % e]
-    elif source == "gateway":
-        try:
-            r = subprocess.run(
-                ["journalctl", "-u", os.environ.get("GATEWAY_SERVICE", "airport-panel"), "-n", str(lines), "--no-pager", "-o", "cat"],
-                capture_output=True, text=True, timeout=8,
-            )
-            out = [ANSI_RE.sub("", x) for x in r.stdout.splitlines()]
-        except Exception as e:
-            out = ["journalctl error: %s" % e]
-    else:
-        out = ["unknown source"]
-    return {"code": 20000, "data": {"source": source, "lines": out}}
+  - name: "RJHK-HY2-BRUTAL-30"
+    type: hysteria2
+    server: {DOMAIN}
+    port: 443
+    ports: {port_hop}
+    mport: {port_hop}
+    password: "{conpass}"
+    up: "30 Mbps"
+    down: "45 Mbps"
+    sni: {DOMAIN}
+    skip-cert-verify: false
 
+  - name: "RJHK-HY2-BRUTAL-40"
+    type: hysteria2
+    server: {DOMAIN}
+    port: 443
+    ports: {port_hop}
+    mport: {port_hop}
+    password: "{conpass}"
+    up: "40 Mbps"
+    down: "60 Mbps"
+    sni: {DOMAIN}
+    skip-cert-verify: false
+'''
+    if reality_pk:
+        nodes += f'''
+  - name: "RJHK-REALITY-{reality_port}"
+    type: vless
+    server: {DOMAIN}
+    port: {reality_port}
+    uuid: "{reality_uuid}"
+    flow: xtls-rprx-vision
+    tls: true
+    servername: addons.mozilla.org
+    client-fingerprint: chrome
+    udp: true
+    skip-cert-verify: false
+    reality-opts:
+      public-key: "{reality_pk}"
+      short-id: "{reality_sid}"
+'''
+    return f'''# {BRAND} · RJHK 自有协议栈
+mixed-port: 7890
+mode: rule
+ipv6: false
+unified-delay: true
+tcp-concurrent: true
+proxies:
+{nodes}
+proxy-groups:
+  - name: "🚀 自动选择"
+    type: url-test
+    url: "http://cp.cloudflare.com/generate_204"
+    interval: 120
+    tolerance: 20
+    proxies: ["RJHK-HY2-BRUTAL-40","RJHK-HY2-BRUTAL-30","RJHK-HY2-BRUTAL-20"]
+  - name: "🚀 节点选择"
+    type: select
+    proxies: ["🚀 自动选择","RJHK-HY2-BBR","RJHK-HY2-BRUTAL-40","RJHK-REALITY-{reality_port}",DIRECT]
+rules:
+  - DOMAIN-SUFFIX,cn,DIRECT
+  - GEOIP,CN,DIRECT
+  - MATCH,🚀 节点选择
+'''
 
-def system_metrics():
-    """准确的系统指标：直接读 /proc 与 df（h-ui 的 diskPercent 有 bug 恒为 0）。"""
-    cpu = 0.0
+# ---------- 系统指标 ----------
+def sysinfo():
+    def sample():
+        with open('/proc/stat') as f: p=[int(x) for x in f.readline().split()[1:]]
+        return p[3], sum(p)
     try:
-        def sample():
-            with open("/proc/stat") as f:
-                p = [int(x) for x in f.readline().split()[1:]]
-            return p[3], sum(p)          # idle, total
-        i1, t1 = sample()
-        time.sleep(0.2)
-        i2, t2 = sample()
-        dt = t2 - t1
-        cpu = round((1 - (i2 - i1) / dt) * 100, 1) if dt else 0.0
-    except Exception:
-        pass
-    mem_pct = 0.0
+        i1,t1=sample(); time.sleep(0.15); i2,t2=sample()
+        cpu=round((1-(i2-i1)/(t2-t1))*100,1) if t2>t1 else 0
+    except Exception: cpu=0
     try:
-        vals = {}
-        for line in open("/proc/meminfo"):
-            k, _, v = line.partition(":")
-            vals[k] = int(v.strip().split()[0])
-        total, avail = vals.get("MemTotal", 0), vals.get("MemAvailable", 0)
-        if total:
-            mem_pct = round((total - avail) / total * 100, 1)
-    except Exception:
-        pass
-    disk_pct = 0.0
+        v={}
+        for line in open('/proc/meminfo'):
+            k,_,val=line.partition(':'); v[k]=int(val.strip().split()[0])
+        mem=round((v['MemTotal']-v['MemAvailable'])/v['MemTotal']*100,1)
+    except Exception: mem=0
     try:
-        import subprocess
-        out = subprocess.check_output(["df", "-P", "/"], text=True, timeout=5)
-        disk_pct = float(out.strip().splitlines()[-1].split()[4].rstrip("%"))
-    except Exception:
-        pass
-    return {"code": 20000, "data": {"cpuPercent": cpu, "memPercent": mem_pct, "diskPercent": disk_pct}}
+        disk=float(subprocess.check_output(['df','-P','/'],text=True).strip().splitlines()[-1].split()[4].rstrip('%'))
+    except Exception: disk=0
+    return {'cpu':cpu,'mem':mem,'disk':disk}
 
-
-class Handler(http.server.BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
-    def _send(self, code, data, ct="text/html; charset=utf-8", extra=None):
-        self.send_response(code); self.send_header("Content-Type", ct)
-        self.send_header("Content-Length", str(len(data)))
-        if extra:
-            for k, v in extra.items():
-                self.send_header(k, v)
+class H(http.server.BaseHTTPRequestHandler):
+    protocol_version='HTTP/1.1'
+    def _send(self, code, data, ct='application/json', extra=None):
+        if isinstance(data,(dict,list)): data=json.dumps(data).encode()
+        elif isinstance(data,str): data=data.encode()
+        self.send_response(code); self.send_header('Content-Type',ct)
+        self.send_header('Content-Length',str(len(data)))
+        for k,v in (extra or {}).items(): self.send_header(k,v)
         self.end_headers()
         try: self.wfile.write(data)
         except Exception: pass
-    def _proxy(self, path, api_mode):
-        body = b""
-        if self.command == "POST":
-            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-        req = urllib.request.Request(BACKEND + path, data=body if body else None, method=self.command)
-        # 先把请求头抄进来（跳过要覆盖的），最后强制设 UA / Host / Authorization
-        for k, v in self.headers.items():
-            if k.lower() not in ("host", "content-length", "connection", "user-agent", "authorization"):
-                req.add_header(k, v)
-        if api_mode:
-            # h-ui 反爬：API 必须是浏览器 UA；后端在 127.0.0.1:8081
-            req.add_header("User-Agent", BUA)
-            req.add_header("Host", "127.0.0.1:8081")
-            if PANEL_TOKEN and path != "/hui/auth/login":
-                req.add_header("Authorization", "Bearer " + PANEL_TOKEN)
-        else:
-            # 订阅：保留客户端 UA（后端靠它识别格式），Host 必须是外部域名
-            req.add_header("User-Agent", self.headers.get("User-Agent", "") or BUA)
-            req.add_header("Host", self.headers.get("Host", PUBLIC_DOMAIN))
+    def _body(self):
         try:
-            with urllib.request.urlopen(req, timeout=20) as r:
-                data = r.read(); code = r.status; ct = r.headers.get("Content-Type", "application/json")
-                resp_headers = dict(r.headers)
-        except urllib.error.HTTPError as e:
-            data = e.read(); code = e.code; ct = e.headers.get("Content-Type", "application/json")
-            resp_headers = dict(e.headers)
-        except Exception as e:
-            self._send(502, ('{"code":-1,"message":"%s"}' % e).encode(), "application/json"); return
-        # 透传后端的自定义头（订阅客户端靠这些显示流量/更新时间）
-        skip = {"content-type", "content-length", "transfer-encoding", "connection", "server", "date", "content-disposition"}
-        extra = {k: v for k, v in resp_headers.items() if k.lower() not in skip}
-        # 订阅文件名用品牌名，避免 Clash 把 conPass 当卡片名显示（密码泄露）
-        if not api_mode and path.startswith("/hui/"):
-            extra["Content-Disposition"] = 'attachment; filename="wudi-airport.yaml"'
-        self._send(code, data, ct or "application/json", extra)
-    def _conpass_endpoint(self):
-        v = verify_token(self.headers.get("Authorization", ""))
-        if not v:
-            self._send(401, b'{"code":50001,"message":"login required"}', "application/json"); return
-        vid, vname, vadmin = v
-        aid = 0
-        if self.path.startswith("/api/sub/"):
-            try: aid = int(self.path.rsplit("/", 1)[-1])
-            except Exception: aid = 0
-        self._send(200, json.dumps(conpass_for(aid, vadmin, vid)).encode(), "application/json")
-    def _route(self):
-        path = urlsplit(self.path).path
-        if path == "/api/logs":
-            v = verify_token(self.headers.get("Authorization", ""))
-            if not v or not v[2]:
-                self._send(403, b'{"code":50003,"message":"admin only"}', "application/json"); return
-            q = parse_qs(urlsplit(self.path).query)
-            src = (q.get("source") or ["node"])[0]
-            n = (q.get("lines") or ["100"])[0]
-            self._send(200, json.dumps(read_logs(src, n)).encode(), "application/json")
-        elif path == "/api/sysinfo":
-            v = verify_token(self.headers.get("Authorization", ""))
-            if not v:
-                self._send(401, b'{"code":50001,"message":"login required"}', "application/json"); return
-            self._send(200, json.dumps(system_metrics()).encode(), "application/json")
-        elif path == "/api/me/sub" or path.startswith("/api/sub/"):
-            self._conpass_endpoint()
-        elif path.startswith("/api/"):
-            q = urlsplit(self.path).query
-            self._proxy("/" + path[len("/api/"):] + ("?" + q if q else ""), True)
-        elif path.startswith("/hui/"):
-            self._proxy(self.path, False)
-        else:
-            with open(INDEX, "rb") as f:
-                self._send(200, f.read())
+            n=int(self.headers.get('Content-Length',0))
+            return json.loads(self.rfile.read(n) or b'{}')
+        except Exception: return {}
+    def _auth(self):
+        return verify_token(self.headers.get('Authorization',''))
     def do_GET(self): self._route()
     def do_POST(self): self._route()
-    do_PUT = do_POST
-    do_DELETE = do_POST
-    def log_message(self, *a): pass
+    do_PUT=do_POST
+    def _route(self):
+        u=urlsplit(self.path); path=u.path; q=parse_qs(u.query)
+        # ---------- 订阅直连 ----------
+        if path.startswith('/sub/'):
+            cp=unquote(path[5:].lstrip('/'))
+            c=db(); r=c.execute('select * from users where con_pass=?',(cp,)).fetchone(); c.close()
+            if not r: self._send(404,'not found','text/plain'); return
+            yml=gen_subscription(r['con_pass'],r['username'])
+            used=r['download']+r['upload']
+            extra={'Subscription-Userinfo':f'upload={r["upload"]}; download={r["download"]}; total={r["quota"]}; expire={r["expire_time"]//1000 if r["expire_time"]>1e12 else r["expire_time"]}',
+                   'Content-Disposition':f'attachment; filename="{BRAND}.yaml"' if False else 'attachment; filename="rjhk.yaml"'}
+            self._send(200,yml,'text/yaml; charset=utf-8',extra); return
+        # ---------- 登录 ----------
+        if path=='/api/login' and self.command=='POST':
+            b=self._body(); c=db()
+            r=c.execute('select * from users where username=?',(b.get('username'),)).fetchone(); c.close()
+            pw=str(b.get('pass',''))
+            ph=hashlib.sha256(('rjhk:'+pw).encode()).hexdigest()
+            # 支持三种：sha256(rjhk:密码)、直接 con_pass、原样 pass_hash（迁移兼容）
+            ok = r and (hmac.compare_digest(ph, r['pass_hash']) or
+                        hmac.compare_digest(pw, r['con_pass']) or
+                        hmac.compare_digest(pw, r['pass_hash']))
+            if ok:
+                self._send(200,{'code':0,'token':make_token(r),'admin':r['role']=='admin'})
+            else:
+                self._send(200,{'code':1,'message':'账号或密码错误'})
+            return
+        # ---------- 以下需鉴权 ----------
+        tok=self._auth()
+        if path=='/api/me':
+            if not tok: self._send(401,{'code':1,'message':'login required'}); return
+            c=db(); r=c.execute('select id,username,con_pass,quota,download,upload,device_no,expire_time,role,remark from users where id=?',(tok['id'],)).fetchone(); c.close()
+            if not r: self._send(404,{'code':1}); return
+            d=dict(r); d['expire_date']=time.strftime('%Y-%m-%d',time.localtime((r['expire_time']/1000 if r['expire_time']>1e12 else r['expire_time']))) if r['expire_time'] and r['expire_time']<253402300000000 else '永久'
+            self._send(200,{'code':0,'data':d}); return
+        if path=='/api/sub':
+            if not tok: self._send(401,{'code':1}); return
+            c=db(); r=c.execute('select con_pass from users where id=?',(tok['id'],)).fetchone(); c.close()
+            if not r: self._send(404,{'code':1}); return
+            self._send(200,{'code':0,'data':{'url':f'https://{DOMAIN}/sub/{r["con_pass"]}','conPass':r['con_pass']}}); return
+        if path=='/api/nodes':
+            if not tok: self._send(401,{'code':1}); return
+            self._send(200,{'code':0,'data':[
+                {'name':'RJHK 香港主节点','proto':'Hysteria2 / QUIC','addr':f'{DOMAIN}:443','peak':'30 Mbps','status':'online','tag':'BBR+Brutal'},
+                {'name':'RJHK 香港兜底','proto':'VLESS Reality','addr':f'{DOMAIN}:9443','peak':'备用','status':'online','tag':' anti-censorship'}]}); return
+        if path=='/api/traffic':
+            if not tok: self._send(401,{'code':1}); return
+            c=db(); r=c.execute('select download,upload,quota from users where id=?',(tok['id'],)).fetchone(); c.close()
+            self._send(200,{'code':0,'data':dict(r)}); return
+        if path=='/api/sysinfo':
+            if not tok: self._send(401,{'code':1}); return
+            self._send(200,{'code':0,'data':sysinfo()}); return
+        if path.startswith('/api/admin/'):
+            if not tok or not tok.get('admin'): self._send(403,{'code':1,'message':'admin only'}); return
+            c=db()
+            if path=='/api/admin/users' and self.command=='GET':
+                rows=[dict(x) for x in c.execute('select id,username,con_pass,quota,download,upload,device_no,expire_time,enabled,role,remark from users order by id')]
+                c.close(); self._send(200,{'code':0,'data':rows}); return
+            if path=='/api/admin/user' and self.command=='POST':
+                b=self._body(); import secrets
+                cp=b.get('con_pass') or secrets.token_urlsafe(12)
+                ph=hashlib.sha256(('rjhk:'+str(b.get('pass','Member123456'))).encode()).hexdigest()
+                exp=int(b.get('expire_time') or (time.time()+365*86400)*1000)
+                c.execute('insert into users(username,pass_hash,con_pass,quota,download,upload,device_no,expire_time,role,remark,created_at,updated_at) values(?,?,?,?,0,0,?,?,?,?,?,?)',
+                          (b['username'],ph,cp,int(b.get('quota',104857600000)),int(b.get('device_no',3)),exp,'member',b.get('remark',''),int(time.time()),int(time.time())))
+                c.commit(); c.close(); self._send(200,{'code':0,'conPass':cp}); return
+            if path.startswith('/api/admin/toggle/') and self.command=='POST':
+                uid=int(path.rsplit('/',1)[-1]); b=self._body()
+                c.execute('update users set enabled=?, updated_at=? where id=?',(int(b.get('enabled',1)),int(time.time()),uid)); c.commit(); c.close()
+                self._send(200,{'code':0}); return
+            c.close()
+        # ---------- 静态 UI ----------
+        if path in ('/','/index.html') or not path.startswith('/api/'):
+            try:
+                with open(INDEX,'rb') as f: self._send(200,f.read(),'text/html; charset=utf-8')
+            except Exception: self._send(404,'UI not found','text/plain')
+            return
+        self._send(404,{'code':1,'message':'not found'})
 
-class TimeoutHTTPServer(http.server.ThreadingHTTPServer):
-    daemon_threads = True
-    allow_reuse_address = True
+class Srv(http.server.ThreadingHTTPServer):
+    daemon_threads=True; allow_reuse_address=True
     def get_request(self):
-        sock, addr = super().get_request(); sock.settimeout(10); return sock, addr
+        s,a=super().get_request(); s.settimeout(10); return s,a
 
-def run_http(port): TimeoutHTTPServer(("0.0.0.0", port), Handler).serve_forever()
-def run_https(port):
-    srv = TimeoutHTTPServer(("0.0.0.0", port), Handler)
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(CRT, KEY)
-    srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
-    print("HTTPS on %d" % port, flush=True); srv.serve_forever()
-if __name__ == "__main__":
-    import threading
-    if TLS_PORT and os.path.exists(CRT):
-        threading.Thread(target=lambda: run_http(80), daemon=True).start(); run_https(TLS_PORT)
+if __name__=='__main__':
+    import ssl
+    def run(port,tls=False):
+        srv=Srv(('0.0.0.0',port),H)
+        if tls:
+            ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(CRT,KEY)
+            srv.socket=ctx.wrap_socket(srv.socket,server_side=True)
+        srv.serve_forever()
+    if TLS_PORT and CRT and os.path.exists(CRT):
+        import threading
+        threading.Thread(target=lambda:run(80),daemon=True).start()
+        run(TLS_PORT,True)
     else:
-        run_http(80)
+        run(PORT)

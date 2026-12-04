@@ -1,70 +1,70 @@
 # 架构说明
 
-## 解决的问题
+## 设计原则
 
-后端代理面板（如 h-ui）通常自带 Web UI，但：
-1. 品牌不可定制（前端编译进二进制）
-2. 账号 API 不返回 `conPass`（连接密码），导致前端无法生成正确订阅链接
-3. 反爬机制会拦截非浏览器 UA
-4. 订阅响应依赖客户端 UA 判断格式
+RJHK 是完全自有的机场系统：账号、认证、订阅、流量统计都由本项目自己的服务完成，
+不依赖任何第三方控制面板，也没有"反代 + 注入 token"的中间层。
 
-本项目用一个轻量网关解决以上问题，而不修改后端面板源码。
-
-## 数据流
+## 组件与数据流
 
 ### 1. 登录
-
 ```
-浏览器 POST /api/hui/auth/login {username, pass}
-   → 网关转发到后端（浏览器 UA）
-   → 后端验证（仅 admin 可登录）
-   → 返回 JWT token，前端存 localStorage
+浏览器 POST /api/login {username, pass}
+  → 网关读自有 airport.db，校验 sha256(rjhk:pass) 或 con_pass
+  → 用自己的 JWT_SECRET 签发 token
+  → 前端存 localStorage
 ```
 
 ### 2. 看仪表盘
-
 ```
-浏览器 GET /api/hui/account/pageAccount
-   → 网关注入 Bearer token + 浏览器 UA
-   → 后端返回账号列表
-   → 前端渲染
-```
-
-### 3. 取订阅链接（关键）
-
-```
-浏览器 GET /api/me/sub
-   → 网关本地读 SQLite（不经过后端 API）
-   → 返回 conPass
-   → 前端拼出 https://<域名>/hui/<conPass>
+浏览器 GET /api/me (Bearer token)
+  → 网关本地校验 JWT，读 users 表
+  → 返回账号信息与流量
+浏览器 GET /api/sysinfo
+  → 直接读 /proc 与 df，返回真实系统指标
 ```
 
-### 4. 客户端导入订阅
-
+### 3. 取订阅链接
 ```
-客户端 GET /hui/<conPass>  (UA: clash-verge/...)
-   → 网关透传 UA + Host 到后端
-   → 后端按 UA 返回 Clash YAML / base64
-   → 网关原样返回
+浏览器 GET /api/sub (Bearer token)
+  → 返回 https://<域名>/sub/<con_pass>
 ```
 
-## 为什么用 SQLite 直读 conPass
+### 4. 客户端导入订阅（关键）
+```
+客户端 GET /sub/<con_pass>
+  → 网关读 users 表校验 con_pass
+  → 从 settings 表读协议参数，动态生成 RJHK 订阅 YAML
+  → 返回带 Subscription-Userinfo 头的响应
+```
 
-后端账号 API 刻意不返回 conPass（安全设计），但订阅链接必须包含它。
-网关与后端同机部署，直接读本地数据库是最小改动、最安全的方案：
-- 不修改后端源码
-- 不新增数据库
-- conPass 只通过本网关端点返回给已登录的管理员
+### 5. 节点认证（自建 auth）
+```
+Hysteria2 客户端连接 UDP 443
+  → HY2 server 发 POST http://127.0.0.1:8082/auth {"addr","auth","tx"}
+  → rjhk-auth 查 users.con_pass，检查启用/到期
+  → 返回 {"ok":true,"id":"username"}
+```
+
+### 6. 流量统计（自建回写）
+```
+rjhk-auth 每 30s 调 HY2 trafficStats API (127.0.0.1:9998 /traffic?clear=1)
+  → 得到 {"username": {"tx":..,"rx":..}}
+  → 按用户累加 download/upload 写回 users 表
+```
+
+## 数据源
+
+- `airport.db/users`：账号、con_pass、quota、download/upload、设备数、到期、角色
+- `airport.db/settings`：JWT_SECRET、TRAFFIC_SECRET、协议参数（端口跳变、Reality 公钥等）
 
 ## 半开连接防护
 
-Python 的 SSL socket 在 `accept()` 里同步等待 TLS 握手。
-若攻击者只 TCP connect 不握手，会占住 accept 线程导致服务假死。
-本项目 `TimeoutHTTPServer.get_request()` 对socket 设置 10 秒超时，
-超时自动断开，避免此类问题。
+`gateway.py` 的 `TimeoutHTTPServer.get_request()` 对 socket 设置 10 秒超时，
+避免恶意 TCP connect 不握手占住 accept 线程导致假死。
 
 ## 扩展点
 
-- 换后端：只要后端有类似的账号 API + conPass 字段，改 `.env` 即可
-- 换品牌：改 `frontend/index.html` 的 `BRAND_NAME`、CSS 变量
-- 加功能：前端是原生 JS，网关端点都是标准 HTTP
+- 加协议：在 `gateway.py` 的 `gen_subscription()` 里加节点模板
+- 换 UI：改 `frontend/index.html`，API 不变
+- 加功能：后端是标准 HTTP 端点，前端原生 JS
