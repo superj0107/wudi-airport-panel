@@ -165,14 +165,14 @@ a.client:hover{border-color:var(--gold);background:#fffdf7}
         <div class="card stat"><div class="k">剩余</div><div class="v" id="sLeft">--</div></div>
         <div class="card stat"><div class="k">在线状态</div><div class="v" style="color:var(--ok);font-size:20px"><span class="online-dot"></span>正常</div></div>
       </div>
-      <div class="grid g2">
+      <div class="grid g2" id="dashGrid">
         <div class="card"><h3>本周期流量 <small>RJHK 实时统计</small></h3>
           <div style="display:flex;align-items:center;gap:24px">
             <div class="ring" id="ring"><div class="pct" id="ringPct">0%</div></div>
             <div style="flex:1"><div class="row"><span class="l">上传</span><span class="r" id="tUp">0</span></div><div class="row"><span class="l">下载</span><span class="r" id="tDown">0</span></div><div class="row"><span class="l">设备上限</span><span class="r" id="tDev">--</span></div></div>
           </div>
         </div>
-        <div class="card"><h3>系统状态 <small>服务器实时</small></h3>
+        <div class="card" id="sysCard"><h3>系统状态 <small>服务器实时</small></h3>
           <div class="row"><span class="l">CPU</span><span class="r" id="sysCpu">--</span></div>
           <div class="row"><span class="l">内存</span><span class="r" id="sysMem">--</span></div>
           <div class="row"><span class="l">磁盘</span><span class="r" id="sysDisk">--</span></div>
@@ -365,8 +365,13 @@ async function loadAll(){
   const pct=ME.quota>0?Math.min(100,Math.round((ME.download+ME.upload)/ME.quota*100)):0;
   $('ringPct').textContent=pct+'%';
   $('ring').style.background=`conic-gradient(var(--gold) ${pct}%, #eceef3 0)`;
-  const si=await api('/api/sysinfo');
-  if(si.code===0){$('sysCpu').textContent=si.data.cpu+'%';$('sysMem').textContent=si.data.mem+'%';$('sysDisk').textContent=si.data.disk+'%'}
+  if(IS_ADMIN){
+    const si=await api('/api/sysinfo');
+    if(si.code===0){$('sysCpu').textContent=si.data.cpu+'%';$('sysMem').textContent=si.data.mem+'%';$('sysDisk').textContent=si.data.disk+'%'}
+  }else{
+    $('sysCard').style.display='none';
+    $('dashGrid').style.gridTemplateColumns='1fr';
+  }
   const sub=await api('/api/sub');if(sub.code===0)$('subUrl').textContent=sub.data.url;
   const nodes=await api('/api/nodes');
   if(nodes.code===0)$('nodeList').innerHTML=nodes.data.map(n=>`<div class="row"><span class="l"><b>${n.name}</b><br><span style="font-size:12px">${n.proto} · ${n.addr}</span></span><span class="r"><span class="tag ok">${n.status}</span><br><span style="font-size:12px">${n.tag}</span></span></div>`).join('');
