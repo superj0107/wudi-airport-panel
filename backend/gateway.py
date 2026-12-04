@@ -4,7 +4,7 @@
 所有数据来自自有 airport.db；账号、认证、订阅、流量全部自给自足。
 """
 import http.server, sqlite3, json, os, time, re, base64, hmac, hashlib, subprocess
-from urllib.parse import urlsplit, parse_qs, unquote
+from urllib.parse import urlsplit, parse_qs, unquote, quote
 
 DB = os.environ.get('RJHK_DB', '/opt/rjhk/airport.db')
 PORT = int(os.environ.get('HTTP_PORT', '8083'))
@@ -192,7 +192,7 @@ class H(http.server.BaseHTTPRequestHandler):
             yml=gen_subscription(r['con_pass'],r['username'])
             used=r['download']+r['upload']
             extra={'Subscription-Userinfo':f'upload={r["upload"]}; download={r["download"]}; total={r["quota"]}; expire={r["expire_time"]//1000 if r["expire_time"]>1e12 else r["expire_time"]}',
-                   'Content-Disposition':f'attachment; filename="{BRAND}.yaml"' if False else 'attachment; filename="rjhk.yaml"'}
+                   'Content-Disposition':f'attachment; filename="wudi-airport.yaml"; filename*=UTF-8\'\'{quote(f"{BRAND}.yaml")}'}
             self._send(200,yml,'text/yaml; charset=utf-8',extra); return
         # ---------- 登录 ----------
         if path=='/api/login' and self.command=='POST':
