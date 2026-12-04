@@ -215,7 +215,13 @@ class H(http.server.BaseHTTPRequestHandler):
             if not tok: self._send(401,{'code':1,'message':'login required'}); return
             c=db(); r=c.execute('select id,username,con_pass,quota,download,upload,device_no,expire_time,role,remark from users where id=?',(tok['id'],)).fetchone(); c.close()
             if not r: self._send(404,{'code':1}); return
-            d=dict(r); d['expire_date']=time.strftime('%Y-%m-%d',time.localtime((r['expire_time']/1000 if r['expire_time']>1e12 else r['expire_time']))) if r['expire_time'] and r['expire_time']<253402300000000 else '永久'
+            d=dict(r)
+            exp=r['expire_time']
+            try:
+                exp_s=(exp/1000) if exp>1e12 else exp
+                d['expire_date']=time.strftime('%Y-%m-%d',time.localtime(exp_s)) if exp_s and exp_s<253402300799 else '永久'
+            except (OSError,ValueError,OverflowError):
+                d['expire_date']='永久'
             self._send(200,{'code':0,'data':d}); return
         if path=='/api/sub':
             if not tok: self._send(401,{'code':1}); return
@@ -310,8 +316,8 @@ class H(http.server.BaseHTTPRequestHandler):
             except (ValueError, IndexError):
                 c.close(); self._send(200,{'code':1,'message':'请求参数错误'}); return
             c.close()
-        # ---------- 静态 UI ----------
-        if path in ('/','/index.html') or not path.startswith('/api/'):
+        # ---------- 静态 UI（只服务明确路径，避免任意路径都返回 UI）----------
+        if path in ('/','/index.html'):
             try:
                 with open(INDEX,'rb') as f: self._send(200,f.read(),'text/html; charset=utf-8')
             except Exception: self._send(404,'UI not found','text/plain')

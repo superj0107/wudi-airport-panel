@@ -385,8 +385,28 @@ async function editMember(id){
     toast('已保存');loadAdmin();
   });
 }
-function cp(id){navigator.clipboard.writeText($(id).textContent).then(()=>toast('已复制')).catch(()=>toast('复制失败'))}
-function copySub(e){e.preventDefault();e.stopPropagation();const u=$('subUrl')?.textContent||'';if(!u||u==='--'){toast('订阅链接未加载');return}navigator.clipboard.writeText(u).then(()=>toast('订阅链接已复制')).catch(()=>toast('复制失败'))}
+function copyText(text,okMsg){
+  text=String(text||'');
+  const done=()=>toast(okMsg||'已复制');
+  // 优先用现代 API（需 HTTPS/localhost），失败或不可用时降级到 execCommand
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(done).catch(()=>fallbackCopy(text,done));
+  }else fallbackCopy(text,done);
+}
+function fallbackCopy(text,done){
+  try{
+    const ta=document.createElement('textarea');
+    ta.value=text;ta.setAttribute('readonly','');
+    ta.style.cssText='position:fixed;top:0;left:-9999px;opacity:0';
+    document.body.appendChild(ta);
+    ta.focus();ta.select();ta.setSelectionRange(0,text.length);
+    const ok=document.execCommand('copy');
+    document.body.removeChild(ta);
+    ok?done():toast('复制失败，请手动选择');
+  }catch(e){toast('复制失败，请手动选择')}
+}
+function cp(id){copyText($(id)?.textContent||'','已复制')}
+function copySub(e){e.preventDefault();e.stopPropagation();const u=$('subUrl')?.textContent||'';if(!u||u==='--'){toast('订阅链接未加载');return}copyText(u,'订阅链接已复制')}
 $('ne').value='365';
 (async function boot(){
   if(!TOKEN) return;
