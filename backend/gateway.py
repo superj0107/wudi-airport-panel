@@ -246,6 +246,8 @@ class H(http.server.BaseHTTPRequestHandler):
         elif isinstance(data,str): data=data.encode()
         self.send_response(code); self.send_header('Content-Type',ct)
         self.send_header('Content-Length',str(len(data)))
+        self.send_header('Cache-Control','no-cache, no-store, must-revalidate')
+        self.send_header('Pragma','no-cache')
         for k,v in (extra or {}).items(): self.send_header(k,v)
         self.end_headers()
         try: self.wfile.write(data)
