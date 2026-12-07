@@ -12,7 +12,7 @@ TLS_PORT = int(os.environ.get('TLS_PORT', '0'))
 CRT = os.environ.get('CRT_PATH', '')
 KEY = os.environ.get('KEY_PATH', '')
 INDEX = os.environ.get('INDEX_PATH', '/opt/rjhk/index.html')
-DOMAIN = os.environ.get('PUBLIC_DOMAIN', 'hk.shime.cloud')
+DOMAIN = os.environ.get('PUBLIC_DOMAIN', 'your-domain.example')
 BRAND = os.environ.get('BRAND_NAME', '无敌大王机场')
 
 def db():

@@ -40,7 +40,7 @@ def setdefault(k, v):
 setdefault('JWT_SECRET', os.urandom(32).hex())
 setdefault('TRAFFIC_SECRET', os.urandom(16).hex())
 setdefault('BRAND_NAME', 'RJHK 机场')
-setdefault('DOMAIN', 'hk.shime.cloud')
+setdefault('DOMAIN', 'your-domain.example')
 setdefault('PORT_HOP', '20000-20500')
 setdefault('HY2_UP', '30')
 setdefault('HY2_DOWN', '45')

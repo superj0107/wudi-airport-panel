@@ -104,4 +104,4 @@ https://your-domain.example.com/
 
 ## License
 
-私有项目，仅供授权使用。
+[MIT](LICENSE)
