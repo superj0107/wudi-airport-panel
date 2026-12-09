@@ -127,7 +127,8 @@ def server_probe_loop():
             speed_url = os.environ.get('SPEEDTEST_URL', '')
             if speed_url:
                 t0 = time.time(); n = 0
-                with urllib.request.urlopen(speed_url, timeout=8) as r:
+                req = urllib.request.Request(speed_url, headers={'User-Agent':'Mozilla/5.0'})
+                with urllib.request.urlopen(req, timeout=8) as r:
                     while time.time() - t0 < 1.5:
                         b = r.read(65536)
                         if not b: break
