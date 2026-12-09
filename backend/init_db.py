@@ -33,6 +33,13 @@ c.execute('''create table if not exists users(
   updated_at integer not null
 )''')
 c.execute('create table if not exists settings(key text primary key, value text not null)')
+c.execute('''create table if not exists user_speed(
+  uid integer not null,
+  down real not null default 0,
+  up real not null default 0,
+  ts integer not null,
+  primary key(uid)
+)''')
 
 def setdefault(k, v):
     c.execute('insert or ignore into settings(key,value) values(?,?)', (k, str(v)))

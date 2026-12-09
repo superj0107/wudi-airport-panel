@@ -51,8 +51,8 @@ a{color:inherit;text-decoration:none}
 .topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px}
 .topbar h1{font-size:24px}.topbar .who{font-size:13px;color:var(--sub)}
 .grid{display:grid;gap:18px}
-.g4{grid-template-columns:repeat(4,1fr)}.g2{grid-template-columns:1.1fr 1fr}
-@media(max-width:1100px){.g4{grid-template-columns:repeat(2,1fr)}.g2{grid-template-columns:1fr}}
+.g4{grid-template-columns:repeat(4,1fr)}.g2{grid-template-columns:1.1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}
+@media(max-width:1100px){.g4,.g3{grid-template-columns:repeat(2,1fr)}.g2{grid-template-columns:1fr}}
 @media(max-width:680px){.main{margin-left:0;padding:16px}.side{display:none}.g4{grid-template-columns:1fr}}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px;box-shadow:var(--shadow);position:relative;transition:transform .22s ease,box-shadow .22s ease}
 .card:before{content:'';position:absolute;inset:0 0 auto;height:1px;background:linear-gradient(90deg,transparent,#ffffff 40%,#ffffff 60%,transparent);border-radius:16px 16px 0 0;opacity:.9}
@@ -165,12 +165,18 @@ a.client:hover{border-color:var(--gold);background:#fffdf7}
         <div class="card stat"><div class="k">剩余</div><div class="v" id="sLeft">--</div></div>
         <div class="card stat"><div class="k">在线状态</div><div class="v" style="color:var(--ok);font-size:20px"><span class="online-dot"></span>正常</div></div>
       </div>
-      <div class="grid g2" id="dashGrid">
+      <div class="grid g3" id="dashGrid">
         <div class="card"><h3>本周期流量 <small>RJHK 实时统计</small></h3>
           <div style="display:flex;align-items:center;gap:24px">
             <div class="ring" id="ring"><div class="pct" id="ringPct">0%</div></div>
             <div style="flex:1"><div class="row"><span class="l">上传</span><span class="r" id="tUp">0</span></div><div class="row"><span class="l">下载</span><span class="r" id="tDown">0</span></div><div class="row"><span class="l">设备上限</span><span class="r" id="tDev">--</span></div></div>
           </div>
+        </div>
+        <div class="card" id="netCard"><h3>实时网络 <small>每 30 秒更新</small></h3>
+          <div class="row"><span class="l">当前下行 <span class="online-dot" style="margin-left:4px"></span></span><span class="r" id="rtDown" style="color:var(--gold)">-- Mbps</span></div>
+          <div class="row"><span class="l">当前上行</span><span class="r" id="rtUp">-- Mbps</span></div>
+          <div class="row"><span class="l">服务器带宽</span><span class="r" id="rtBw">-- Mbps</span></div>
+          <div class="row"><span class="l">服务器延迟</span><span class="r" id="rtLat">-- ms</span></div>
         </div>
         <div class="card" id="sysCard"><h3>系统状态 <small>服务器实时</small></h3>
           <div class="row"><span class="l">CPU</span><span class="r" id="sysCpu">--</span></div>
@@ -370,7 +376,7 @@ async function loadAll(){
     if(si.code===0){$('sysCpu').textContent=si.data.cpu+'%';$('sysMem').textContent=si.data.mem+'%';$('sysDisk').textContent=si.data.disk+'%'}
   }else{
     $('sysCard').style.display='none';
-    $('dashGrid').style.gridTemplateColumns='1fr';
+    $('dashGrid').style.gridTemplateColumns='repeat(2,1fr)';
     $('subNoteCard').style.display='none';
   }
   const sub=await api('/api/sub');if(sub.code===0)$('subUrl').textContent=sub.data.url;
@@ -378,7 +384,17 @@ async function loadAll(){
   if(nodes.code===0)$('nodeList').innerHTML=nodes.data.map(n=>`<div class="row"><span class="l"><b>${n.name}</b><br><span style="font-size:12px">${n.proto} · ${n.addr}</span></span><span class="r"><span class="tag ok">${n.status}</span><br><span style="font-size:12px">${n.tag}</span></span></div>`).join('');
   const tr=await api('/api/traffic');
   if(tr.code===0){$('trQuota').textContent=fmt(tr.data.quota);$('trDown').textContent=fmt(tr.data.download);$('trUp').textContent=fmt(tr.data.upload)}
+  loadRealtime();
 }
+async function loadRealtime(){
+  const j=await api('/api/realtime');if(j.code!==0)return;
+  const d=j.data;
+  $('rtDown').textContent=(d.speed_down||0).toFixed(2)+' Mbps';
+  $('rtUp').textContent=(d.speed_up||0).toFixed(2)+' Mbps';
+  $('rtBw').textContent=(d.bandwidth||0).toFixed(1)+' Mbps';
+  $('rtLat').textContent=(d.latency||0).toFixed(1)+' ms';
+}
+setInterval(()=>{if(TOKEN&&$('rtDown'))loadRealtime()},10000);
 async function loadAdmin(){
   const j=await api('/api/admin/users');if(j.code!==0)return;
   $('memberCount').textContent=j.data.length;

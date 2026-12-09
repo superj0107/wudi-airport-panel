@@ -324,6 +324,19 @@ class H(http.server.BaseHTTPRequestHandler):
             if not tok: self._send(401,{'code':1}); return
             c=db(); r=c.execute('select download,upload,quota from users where id=?',(tok['id'],)).fetchone(); c.close()
             self._send(200,{'code':0,'data':dict(r)}); return
+        if path=='/api/realtime':
+            if not tok: self._send(401,{'code':1}); return
+            c=db()
+            sp=c.execute('select down,up,ts from user_speed where uid=?',(tok['id'],)).fetchone()
+            bw=c.execute("select value from settings where key='SRV_BANDWIDTH'").fetchone()
+            lt=c.execute("select value from settings where key='SRV_LATENCY'").fetchone()
+            c.close()
+            self._send(200,{'code':0,'data':{
+                'speed_down':round(sp['down']/1e6,2) if sp else 0,   # Mbps
+                'speed_up':round(sp['up']/1e6,2) if sp else 0,
+                'bandwidth':float(bw['value']) if bw else 0,         # Mbps
+                'latency':float(lt['value']) if lt else 0,           # ms
+                'updated_at':sp['ts'] if sp else 0}}); return
         if path=='/api/sysinfo':
             if not tok: self._send(401,{'code':1}); return
             self._send(200,{'code':0,'data':sysinfo()}); return

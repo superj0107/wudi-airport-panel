@@ -4,7 +4,7 @@ sys.path.insert(0, r'F:\renjing\机场项目\backend')
 import gateway
 
 BASE='http://127.0.0.1:18091'
-SCHEMA="""create table users(id integer primary key autoincrement,username text unique,pass_hash text,con_pass text unique,quota integer,download integer default 0,upload integer default 0,device_no integer default 3,expire_time integer default 0,enabled integer default 1,role text default 'member',remark text default '',created_at integer,updated_at integer);create table settings(key text primary key,value text);"""
+SCHEMA="""create table users(id integer primary key autoincrement,username text unique,pass_hash text,con_pass text unique,quota integer,download integer default 0,upload integer default 0,device_no integer default 3,expire_time integer default 0,enabled integer default 1,role text default 'member',remark text default '',created_at integer,updated_at integer);create table settings(key text primary key,value text);create table user_speed(uid integer primary key,down real default 0,up real default 0,ts integer default 0);"""
 
 def raw(path,method='GET',body=None,token=None,data=None):
     if data is None: data=json.dumps(body).encode() if body is not None else None
@@ -27,6 +27,9 @@ class TestMatrix(unittest.TestCase):
         c=sqlite3.connect(cls.tmp.name);c.executescript(SCHEMA)
         c.execute("insert into settings values('JWT_SECRET','matrix')")
         c.execute("insert into settings values('PORT_HOP','20000-20500')")
+        c.execute("insert into settings values('SRV_BANDWIDTH','12.5')")
+        c.execute("insert into settings values('SRV_LATENCY','38.2')")
+        c.execute("insert into user_speed values(2,2500000,300000,1700000000)")
         c.execute("insert into users(username,pass_hash,con_pass,quota,download,upload,role,created_at,updated_at) values('admin',?,'a.S',1000,10,20,'admin',0,0)",(hashlib.sha256(b'rjhk:p').hexdigest(),))
         c.execute("insert into users(username,pass_hash,con_pass,quota,download,upload,role,enabled,created_at,updated_at) values('m1',?,'m1.S',500,100,200,'member',1,0,0)",(hashlib.sha256(b'rjhk:p').hexdigest(),))
         c.commit();c.close()
@@ -54,15 +57,26 @@ class TestMatrix(unittest.TestCase):
     for ep in ['/api/me','/api/sub','/api/nodes','/api/traffic','/api/sysinfo','/api/admin/users']:
         pass
     def test_10_all_user_apis_no_token(self):
-        for ep in ['/api/me','/api/sub','/api/nodes','/api/traffic','/api/sysinfo']:
+        for ep in ['/api/me','/api/sub','/api/nodes','/api/traffic','/api/sysinfo','/api/realtime']:
             s,_,_=j(ep);self.assertEqual(s,401,ep)
     def test_11_admin_apis_no_token(self):
         for ep in ['/api/admin/users']:
             s,_,_=j(ep);self.assertEqual(s,403,ep)
     def test_12_user_apis_with_token(self):
         t=self.member()
-        for ep in ['/api/me','/api/sub','/api/nodes','/api/traffic','/api/sysinfo']:
+        for ep in ['/api/me','/api/sub','/api/nodes','/api/traffic','/api/sysinfo','/api/realtime']:
             s,b,_=j(ep,token=t);self.assertEqual((s,b['code']),(200,0),ep)
+
+    def test_13_realtime_values(self):
+        t=self.member()
+        s,b,_=j('/api/realtime',token=t)
+        d=b['data']
+        self.assertEqual(s,200);self.assertEqual(b['code'],0)
+        self.assertEqual(d['speed_down'],2.5)   # 2500000 bps -> 2.5 Mbps
+        self.assertEqual(d['speed_up'],0.3)
+        self.assertEqual(d['bandwidth'],12.5)
+        self.assertEqual(d['latency'],38.2)
+        self.assertEqual(d['updated_at'],1700000000)
 
     # 管理端点矩阵
     def test_20_admin_list(self):
