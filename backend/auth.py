@@ -84,18 +84,16 @@ def traffic_loop():
                 stats = json.loads(r.read().decode())
             c = db()
             now = int(time.time())
-            for uid, v in stats.items():
-                tx = int(v.get('tx', 0))   # 服务器发送 = 用户下载
-                rx = int(v.get('rx', 0))   # 服务器接收 = 用户上传
+            # 先所有用户速度归零，再把有流量的覆盖为实际值
+            for u in c.execute('select id,username from users').fetchall():
+                sp = stats.get(u['username'], {})
+                tx = int(sp.get('tx', 0)); rx = int(sp.get('rx', 0))
                 if tx or rx:
-                    c.execute('update users set download=download+?, upload=upload+?, updated_at=? where username=?',
-                              (tx, rx, now, uid))
-                # 实时速度 = 本周期字节 / 采样间隔(30s)，bps
-                row = c.execute('select id from users where username=?', (uid,)).fetchone()
-                if row:
-                    c.execute('''insert into user_speed(uid,down,up,ts) values(?,?,?,?)
-                                 on conflict(uid) do update set down=excluded.down,up=excluded.up,ts=excluded.ts''',
-                              (row['id'], round(tx*8/30, 1), round(rx*8/30, 1), now))
+                    c.execute('update users set download=download+?, upload=upload+?, updated_at=? where id=?',
+                              (tx, rx, now, u['id']))
+                c.execute('''insert into user_speed(uid,down,up,ts) values(?,?,?,?)'
+                             on conflict(uid) do update set down=excluded.down,up=excluded.up,ts=excluded.ts''',
+                          (u['id'], round(tx*8/30, 1), round(rx*8/30, 1), now))
             c.commit()
             c.close()
         except Exception as e:
@@ -108,9 +106,9 @@ def _set_setting(key, value):
     c.commit(); c.close()
 
 def server_probe_loop():
-    """每 30s 测服务器出口带宽与到公网的延迟，写 settings 供面板展示。"""
+    """每 2 分钟测服务器出口带宽与到公网的延迟，写 settings 供面板展示。"""
     while True:
-        time.sleep(30)
+        time.sleep(120)
         # 延迟：ping 1.1.1.1 与 223.5.5.5 取可用均值
         try:
             vals = []
