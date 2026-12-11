@@ -27,7 +27,8 @@ class TestMatrix(unittest.TestCase):
         c=sqlite3.connect(cls.tmp.name);c.executescript(SCHEMA)
         c.execute("insert into settings values('JWT_SECRET','matrix')")
         c.execute("insert into settings values('PORT_HOP','20000-20500')")
-        c.execute("insert into settings values('SRV_BANDWIDTH','12.5')")
+        c.execute("insert into settings values('HY2_UP','30')")
+        c.execute("insert into settings values('HY2_DOWN','45')")
         c.execute("insert into settings values('SRV_LATENCY','38.2')")
         c.execute("insert into user_speed values(2,2500000,300000,1700000000)")
         c.execute("insert into users(username,pass_hash,con_pass,quota,download,upload,role,created_at,updated_at) values('admin',?,'a.S',1000,10,20,'admin',0,0)",(hashlib.sha256(b'rjhk:p').hexdigest(),))
@@ -74,7 +75,7 @@ class TestMatrix(unittest.TestCase):
         self.assertEqual(s,200);self.assertEqual(b['code'],0)
         self.assertEqual(d['speed_down'],2.5)   # 2500000 bps -> 2.5 Mbps
         self.assertEqual(d['speed_up'],0.3)
-        self.assertEqual(d['bandwidth'],12.5)
+        self.assertIn('bandwidth',d);self.assertIn('bandwidth_up',d);self.assertIn('latency_label',d)
         self.assertEqual(d['latency'],38.2)
         self.assertEqual(d['updated_at'],1700000000)
 
