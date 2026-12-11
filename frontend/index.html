@@ -172,11 +172,11 @@ a.client:hover{border-color:var(--gold);background:#fffdf7}
             <div style="flex:1"><div class="row"><span class="l">上传</span><span class="r" id="tUp">0</span></div><div class="row"><span class="l">下载</span><span class="r" id="tDown">0</span></div><div class="row"><span class="l">设备上限</span><span class="r" id="tDev">--</span></div></div>
           </div>
         </div>
-        <div class="card" id="netCard"><h3>实时网络 <small>周期更新</small></h3>
-          <div class="row"><span class="l">当前下行 <span class="online-dot" style="margin-left:4px"></span></span><span class="r" id="rtDown" style="color:var(--gold)">-- Mbps</span></div>
-          <div class="row"><span class="l">当前上行</span><span class="r" id="rtUp">-- Mbps</span></div>
-          <div class="row"><span class="l">服务器带宽</span><span class="r" id="rtBw">-- Mbps</span></div>
-          <div class="row"><span class="l">服务器延迟</span><span class="r" id="rtLat">-- ms</span></div>
+        <div class="card" id="netCard"><h3>实时网络 <small>每 30 秒更新</small></h3>
+          <div class="row"><span class="l">当前下行 <span style="font-size:11px;color:var(--sub)">(30s均值)</span></span><span class="r" id="rtDown" style="color:var(--gold)">-- Mbps</span></div>
+          <div class="row"><span class="l">当前上行 <span style="font-size:11px;color:var(--sub)">(30s均值)</span></span><span class="r" id="rtUp">-- Mbps</span></div>
+          <div class="row"><span class="l">套餐带宽 <span style="font-size:11px;color:var(--sub)">(上/下)</span></span><span class="r" id="rtBw">-- Mbps</span></div>
+          <div class="row"><span class="l" id="rtLatLabel">服务器延迟</span><span class="r" id="rtLat">-- ms</span></div>
         </div>
         <div class="card" id="sysCard"><h3>系统状态 <small>服务器实时</small></h3>
           <div class="row"><span class="l">CPU</span><span class="r" id="sysCpu">--</span></div>
@@ -391,8 +391,9 @@ async function loadRealtime(){
   const d=j.data;
   $('rtDown').textContent=(d.speed_down||0).toFixed(2)+' Mbps';
   $('rtUp').textContent=(d.speed_up||0).toFixed(2)+' Mbps';
-  $('rtBw').textContent=(d.bandwidth||0).toFixed(1)+' Mbps';
+  $('rtBw').textContent=(d.bandwidth_up||0).toFixed(0)+' / '+(d.bandwidth||0).toFixed(0)+' Mbps';
   $('rtLat').textContent=(d.latency||0).toFixed(1)+' ms';
+  $('rtLatLabel').innerHTML='服务器延迟 <span style="font-size:11px;color:var(--sub)">('+esc(d.latency_label||'本机→国内电信')+')</span>';
 }
 setInterval(()=>{if(TOKEN&&$('rtDown'))loadRealtime()},10000);
 async function loadAdmin(){

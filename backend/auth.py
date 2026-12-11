@@ -109,10 +109,10 @@ def server_probe_loop():
     """每 2 分钟测服务器出口带宽与到公网的延迟，写 settings 供面板展示。"""
     while True:
         time.sleep(120)
-        # 延迟：ping 1.1.1.1 与 223.5.5.5 取可用均值
+        # 延迟：测国内电信锚点（业务链路相关），不是 1.1.1.1 这种境外就近点
         try:
             vals = []
-            for host in ('1.1.1.1', '223.5.5.5'):
+            for host in ('202.96.134.133', '221.5.88.88'):
                 out = subprocess.run(['ping', '-c', '3', '-W', '1', '-q', host],
                                      capture_output=True, text=True, timeout=8).stdout
                 m = re.search(r'= [\d.]+/[\d.]+/([\d.]+)/', out)
@@ -132,7 +132,7 @@ def server_probe_loop():
                         if not b: break
                         n += len(b)
                 dt = time.time() - t0
-                if dt > 0: _set_setting('SRV_BANDWIDTH', round(n*8/dt/1e6, 2))
+                if dt > 0: _set_setting('PROBE_SPEED', round(n*8/dt/1e6, 2))
         except Exception as e:
             print('probe bandwidth error:', e, flush=True)
 
