@@ -328,14 +328,17 @@ class H(http.server.BaseHTTPRequestHandler):
             if not tok: self._send(401,{'code':1}); return
             c=db()
             sp=c.execute('select down,up,ts from user_speed where uid=?',(tok['id'],)).fetchone()
-            bw=c.execute("select value from settings where key='SRV_BANDWIDTH'").fetchone()
+            bw_up=c.execute("select value from settings where key='HY2_UP'").fetchone()
+            bw_dn=c.execute("select value from settings where key='HY2_DOWN'").fetchone()
             lt=c.execute("select value from settings where key='SRV_LATENCY'").fetchone()
             c.close()
             self._send(200,{'code':0,'data':{
-                'speed_down':round(sp['down']/1e6,2) if sp else 0,   # Mbps
+                'speed_down':round(sp['down']/1e6,2) if sp else 0,   # Mbps，近 30s 均值
                 'speed_up':round(sp['up']/1e6,2) if sp else 0,
-                'bandwidth':float(bw['value']) if bw else 0,         # Mbps
-                'latency':float(lt['value']) if lt else 0,           # ms
+                'bandwidth':float(bw_dn['value']) if bw_dn else 45,   # 套餐下行带宽（非瞬时探针）
+                'bandwidth_up':float(bw_up['value']) if bw_up else 30,
+                'latency':float(lt['value']) if lt else 0,           # 本机→国内电信 RTT
+                'latency_label':'本机→国内电信',
                 'updated_at':sp['ts'] if sp else 0}}); return
         if path=='/api/sysinfo':
             if not tok: self._send(401,{'code':1}); return
@@ -428,8 +431,9 @@ class H(http.server.BaseHTTPRequestHandler):
 
 class Srv(http.server.ThreadingHTTPServer):
     daemon_threads=True; allow_reuse_address=True
+    request_queue_size=128
     def get_request(self):
-        s,a=super().get_request(); s.settimeout(10); return s,a
+        s,a=super().get_request(); s.settimeout(5); return s,a
 
 if __name__=='__main__':
     import ssl
