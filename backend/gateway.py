@@ -22,6 +22,23 @@ def setting(key, default=''):
     c = db(); r = c.execute('select value from settings where key=?', (key,)).fetchone(); c.close()
     return r['value'] if r else default
 
+def speed_mbps(bit_rate):
+    """user_speed 存的是 bit/s（auth 按字节数×8/采样秒数计算），换成 Mbps 除以 1e6。"""
+    return round(float(bit_rate or 0) / 1_000_000, 2)
+
+def speed_sample_fresh(ts, now=None, max_age=90):
+    """只把最近一次 auth 采样（30s 周期）当作当前速度。"""
+    now = time.time() if now is None else now
+    return bool(ts and 0 <= now - ts <= max_age)
+
+def plan_bandwidth():
+    """返回套餐限速，方向按客户端视角：HY2 server up=客户端下载上限，down=客户端上传上限。"""
+    try: up = float(setting('HY2_UP', '30'))
+    except (TypeError, ValueError): up = 30.0
+    try: down = float(setting('HY2_DOWN', '45'))
+    except (TypeError, ValueError): down = 45.0
+    return {'up': up, 'down': down}
+
 # ---------- JWT（自有 secret）----------
 def b64e(b): return base64.urlsafe_b64encode(b).rstrip(b'=').decode()
 def b64d(s): return base64.urlsafe_b64decode(s + '=' * (-len(s) % 4))
@@ -328,17 +345,21 @@ class H(http.server.BaseHTTPRequestHandler):
             if not tok: self._send(401,{'code':1}); return
             c=db()
             sp=c.execute('select down,up,ts from user_speed where uid=?',(tok['id'],)).fetchone()
-            bw_up=c.execute("select value from settings where key='HY2_UP'").fetchone()
-            bw_dn=c.execute("select value from settings where key='HY2_DOWN'").fetchone()
             lt=c.execute("select value from settings where key='SRV_LATENCY'").fetchone()
             c.close()
+            plan=plan_bandwidth()
+            fresh=speed_sample_fresh(sp['ts']) if sp else False
+            age=max(0,int(time.time()-sp['ts'])) if sp and sp['ts'] else None
             self._send(200,{'code':0,'data':{
-                'speed_down':round(sp['down']/1e6,2) if sp else 0,   # Mbps，近 30s 均值
-                'speed_up':round(sp['up']/1e6,2) if sp else 0,
-                'bandwidth':float(bw_dn['value']) if bw_dn else 45,   # 套餐下行带宽（非瞬时探针）
-                'bandwidth_up':float(bw_up['value']) if bw_up else 30,
-                'latency':float(lt['value']) if lt else 0,           # 本机→国内电信 RTT
-                'latency_label':'本机→国内电信',
+                'speed_down':speed_mbps(sp['down']) if fresh else None,
+                'speed_up':speed_mbps(sp['up']) if fresh else None,
+                'speed_stale':not fresh,
+                'sample_age_seconds':age,
+                'bandwidth':plan['down'],
+                'bandwidth_up':plan['up'],
+                'bandwidth_label':'套餐限速',
+                'latency':float(lt['value']) if lt else None,
+                'latency_label':'本机→国内电信 RTT',
                 'updated_at':sp['ts'] if sp else 0}}); return
         if path=='/api/sysinfo':
             if not tok: self._send(401,{'code':1}); return

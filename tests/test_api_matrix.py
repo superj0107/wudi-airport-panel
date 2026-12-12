@@ -30,7 +30,8 @@ class TestMatrix(unittest.TestCase):
         c.execute("insert into settings values('HY2_UP','30')")
         c.execute("insert into settings values('HY2_DOWN','45')")
         c.execute("insert into settings values('SRV_LATENCY','38.2')")
-        c.execute("insert into user_speed values(2,2500000,300000,1700000000)")
+        import time as _t
+        c.execute("insert into user_speed values(2,2500000,300000,?)",(int(_t.time()),))
         c.execute("insert into users(username,pass_hash,con_pass,quota,download,upload,role,created_at,updated_at) values('admin',?,'a.S',1000,10,20,'admin',0,0)",(hashlib.sha256(b'rjhk:p').hexdigest(),))
         c.execute("insert into users(username,pass_hash,con_pass,quota,download,upload,role,enabled,created_at,updated_at) values('m1',?,'m1.S',500,100,200,'member',1,0,0)",(hashlib.sha256(b'rjhk:p').hexdigest(),))
         c.commit();c.close()
@@ -77,7 +78,9 @@ class TestMatrix(unittest.TestCase):
         self.assertEqual(d['speed_up'],0.3)
         self.assertIn('bandwidth',d);self.assertIn('bandwidth_up',d);self.assertIn('latency_label',d)
         self.assertEqual(d['latency'],38.2)
-        self.assertEqual(d['updated_at'],1700000000)
+        self.assertGreater(d['updated_at'],1700000000)  # 当前采样时间戳
+        self.assertFalse(d['speed_stale'])
+        self.assertIsNotNone(d['sample_age_seconds'])
 
     # 管理端点矩阵
     def test_20_admin_list(self):
