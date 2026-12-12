@@ -72,6 +72,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._json(404, {'ok': False})
     def log_message(self, *a): pass
 
+def apply_traffic_stats(c, stats, now):
+    """把一次 trafficStats 采样写回库：累加流量 + 更新每用户速度。可独立测试。"""
+    for u in c.execute('select id,username from users').fetchall():
+        sp = stats.get(u['username'], {})
+        tx = int(sp.get('tx', 0)); rx = int(sp.get('rx', 0))
+        if tx or rx:
+            c.execute('update users set download=download+?, upload=upload+?, updated_at=? where id=?',
+                      (tx, rx, now, u['id']))
+        c.execute('''insert into user_speed(uid,down,up,ts) values(?,?,?,?)
+                     on conflict(uid) do update set down=excluded.down,up=excluded.up,ts=excluded.ts''',
+                  (u['id'], round(tx*8/30, 1), round(rx*8/30, 1), now))
+
 def traffic_loop():
     """每 30s 拉 HY2 trafficStats，按 auth id 累加写回，并算每用户实时速度。"""
     while True:
@@ -83,17 +95,7 @@ def traffic_loop():
             with urllib.request.urlopen(req, timeout=10) as r:
                 stats = json.loads(r.read().decode())
             c = db()
-            now = int(time.time())
-            # 先所有用户速度归零，再把有流量的覆盖为实际值
-            for u in c.execute('select id,username from users').fetchall():
-                sp = stats.get(u['username'], {})
-                tx = int(sp.get('tx', 0)); rx = int(sp.get('rx', 0))
-                if tx or rx:
-                    c.execute('update users set download=download+?, upload=upload+?, updated_at=? where id=?',
-                              (tx, rx, now, u['id']))
-                c.execute('''insert into user_speed(uid,down,up,ts) values(?,?,?,?)'
-                             on conflict(uid) do update set down=excluded.down,up=excluded.up,ts=excluded.ts''',
-                          (u['id'], round(tx*8/30, 1), round(rx*8/30, 1), now))
+            apply_traffic_stats(c, stats, int(time.time()))
             c.commit()
             c.close()
         except Exception as e:

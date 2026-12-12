@@ -431,7 +431,7 @@ class H(http.server.BaseHTTPRequestHandler):
 
 class Srv(http.server.ThreadingHTTPServer):
     daemon_threads=True; allow_reuse_address=True
-    request_queue_size=128
+    request_queue_size=512
     def get_request(self):
         s,a=super().get_request(); s.settimeout(5); return s,a
 
